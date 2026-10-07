@@ -29,7 +29,7 @@ async def list_notifications(request, env):
     params = [user['id']]
 
     if url.search_params.get('unread') == 'true':
-        where.append("read = 0")
+        where.append("read_at IS NULL")
 
     n_type = url.search_params.get('type')
     if n_type:
@@ -46,7 +46,7 @@ async def list_notifications(request, env):
     """, params + [limit])
 
     # Unread count
-    unread_count = await db.count('notifications', 'farmer_id = ? AND read = 0', [user['id']])
+    unread_count = await db.count('notifications', 'farmer_id = ? AND read_at IS NULL', [user['id']])
 
     return success_response({
         'notifications': notifications,
@@ -72,7 +72,7 @@ async def mark_read(request, env, notification_id: int):
         return error_response("Notification not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
 
     await db.update('notifications', {
-        'read': 1,
+        'read_at': now_iso(),
         'read_at': now_iso(),
     }, 'id = ?', [notification_id])
 
@@ -87,8 +87,8 @@ async def mark_all_read(request, env):
 
     db = DB(env)
     await db.execute("""
-        UPDATE notifications SET read = 1, read_at = datetime('now')
-        WHERE farmer_id = ? AND read = 0
+        UPDATE notifications SET read_at IS NOT NULL, read_at = datetime('now')
+        WHERE farmer_id = ? AND read_at IS NULL
     """, [user['id']])
 
     return success_response(None, message="All notifications marked as read")
@@ -234,12 +234,12 @@ async def unread_count(request, env):
         return err
 
     db = DB(env)
-    count = await db.count('notifications', 'farmer_id = ? AND read = 0', [user['id']])
+    count = await db.count('notifications', 'farmer_id = ? AND read_at IS NULL', [user['id']])
 
     # Breakdown by type
     by_type = await db.query("""
         SELECT type, COUNT(*) as count FROM notifications
-        WHERE farmer_id = ? AND read = 0
+        WHERE farmer_id = ? AND read_at IS NULL
         GROUP BY type
     """, [user['id']])
 
