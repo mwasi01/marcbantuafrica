@@ -33,6 +33,8 @@ from routes import (
     webhooks,
     feed,
     messages,
+    calls,
+    bantutube,
 )
 
 
@@ -226,6 +228,18 @@ ROUTES = [
     ("GET",    r"^/api/feed/suggested$",                          feed.suggested_farmers),
     ("GET",    r"^/api/feed/farmer/(\d+)$",                      feed.farmer_profile),
     ("GET",    r"^/api/feed/farmer/(\d+)/posts$",                feed.farmer_posts),
+    # ---------------- VOICE CALLS (WebRTC signaling) ----------------
+    ("GET",    r"^/api/calls/turn-credentials$",             calls.turn_credentials),
+    ("POST",   r"^/api/calls$",                          calls.initiate_call),
+    ("GET",    r"^/api/calls$",                          calls.list_calls),
+    ("GET",    r"^/api/calls/incoming$",                 calls.poll_incoming),
+    ("GET",    r"^/api/calls/(\d+)$",                    calls.get_call),
+    ("POST",   r"^/api/calls/(\d+)/offer$",             calls.set_offer),
+    ("POST",   r"^/api/calls/(\d+)/answer$",            calls.set_answer),
+    ("POST",   r"^/api/calls/(\d+)/ice$",               calls.set_ice),
+    ("POST",   r"^/api/calls/(\d+)/accept$",            calls.accept_call),
+    ("POST",   r"^/api/calls/(\d+)/reject$",            calls.reject_call),
+    ("POST",   r"^/api/calls/(\d+)/end$",               calls.end_call),
     # ---------------- NOTIFICATIONS ----------------
     ("GET", r"^/api/notifications$", notifications.list_notifications),
     ("GET", r"^/api/notifications/unread-count$", notifications.unread_count),
@@ -245,6 +259,8 @@ ROUTES = [
     ("GET", r"^/api/comms/log$", communications.log),
     # ---------------- UPLOADS ----------------
     ("POST", r"^/api/uploads$", uploads.upload_file),
+    ("POST", r"^/api/uploads/presign$", uploads.presign_upload),
+    ("POST", r"^/api/uploads/complete$", uploads.complete_upload),
     ("GET", r"^/api/uploads/(\d+)$", uploads.get_upload),
     ("DELETE", r"^/api/uploads/(\d+)$", uploads.delete_upload),
     ("GET", r"^/files/(.+)$", uploads.serve_file),
@@ -259,7 +275,25 @@ ROUTES = [
     # ---------------- WEBHOOKS ----------------
     ("POST", r"^/api/webhooks/mpesa$", webhooks.mpesa_callback),
     ("POST", r"^/api/webhooks/africastalking$", webhooks.africastalking_callback),
+    # ---------------- BANTUTUBE (video platform) ----------------
+    ("POST",   r"^/api/videos/upload-url$",                    bantutube.upload_url),
+    ("POST",   r"^/api/videos/stream-webhook$",                bantutube.stream_webhook),
+    ("POST",   r"^/api/videos$",                               bantutube.create_video),
+    ("GET",    r"^/api/videos$",                               bantutube.list_videos),
+    ("GET",    r"^/api/videos/continue-watching$",             bantutube.continue_watching),
+    ("GET",    r"^/api/videos/(\d+)$",                        bantutube.get_video),
+    ("POST",   r"^/api/videos/(\d+)/like$",                   bantutube.like_video),
+    ("DELETE", r"^/api/videos/(\d+)/like$",                   bantutube.unlike_video),
+    ("POST",   r"^/api/videos/(\d+)/save$",                   bantutube.save_video),
+    ("DELETE", r"^/api/videos/(\d+)/save$",                   bantutube.unsave_video),
+    ("POST",   r"^/api/videos/(\d+)/comments$",               bantutube.comment_video),
+    ("GET",    r"^/api/videos/(\d+)/comments$",               bantutube.list_comments),
+    ("POST",   r"^/api/videos/(\d+)/progress$",               bantutube.save_progress),
+    ("GET",    r"^/api/videos/(\d+)/download-url$",           bantutube.download_url),
+    ("POST",   r"^/api/videos/(\d+)/report$",                 bantutube.report_video),
 ]
+
+
 
 
 # ============================================================

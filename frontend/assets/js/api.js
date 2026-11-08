@@ -436,6 +436,9 @@ const Api = {
     dmUnreadCount: () => api.get('/api/messages/unread-count'),
     dmDelete: (msgId) => api.del(`/api/messages/${msgId}`),
     dmSearchFarmers: (params) => api.get('/api/messages/search-farmers', params),
+    dmUpload: (file, extra) => api.upload('/api/uploads', file, Object.assign({ context: 'dm' }, extra || {})),
+    dmUploadPresign: (data) => api.post('/api/uploads/presign', data),
+    dmUploadComplete: (data) => api.post('/api/uploads/complete', data),
 
     // Farmer Feed (social layer)
     feedList: (params) => api.get('/api/feed', params),
@@ -453,6 +456,35 @@ const Api = {
     feedSuggested: () => api.get('/api/feed/suggested'),
     feedFarmerProfile: (farmerId) => api.get(`/api/feed/farmer/${farmerId}`),
     feedFarmerPosts: (farmerId, params) => api.get(`/api/feed/farmer/${farmerId}/posts`, params),
+
+    // Voice Calls (WebRTC signaling)
+    callInitiate: (data) => api.post('/api/calls', data),
+    callList: (params) => api.get('/api/calls', params),
+    callIncoming: () => api.get('/api/calls/incoming'),
+    callGet: (id) => api.get(`/api/calls/${id}`),
+    callSetOffer: (id, data) => api.post(`/api/calls/${id}/offer`, data),
+    callSetAnswer: (id, data) => api.post(`/api/calls/${id}/answer`, data),
+    callSetIce: (id, data) => api.post(`/api/calls/${id}/ice`, data),
+    callAccept: (id) => api.post(`/api/calls/${id}/accept`),
+    callReject: (id) => api.post(`/api/calls/${id}/reject`),
+    callEnd: (id) => api.post(`/api/calls/${id}/end`),
+    callTurnCredentials: () => api.get('/api/calls/turn-credentials'),
+
+    // BantuTube (video platform)
+    videoUploadUrl: () => api.post('/api/videos/upload-url', {}),
+    videoCreate: (data) => api.post('/api/videos', data),
+    videoList: (params) => api.get('/api/videos', params),
+    videoGet: (id) => api.get(`/api/videos/${id}`),
+    videoLike: (id) => api.post(`/api/videos/${id}/like`),
+    videoUnlike: (id) => api.del(`/api/videos/${id}/like`),
+    videoSave: (id) => api.post(`/api/videos/${id}/save`),
+    videoUnsave: (id) => api.del(`/api/videos/${id}/save`),
+    videoComments: (id) => api.get(`/api/videos/${id}/comments`),
+    videoComment: (id, data) => api.post(`/api/videos/${id}/comments`, data),
+    videoSaveProgress: (id, data) => api.post(`/api/videos/${id}/progress`, data),
+    videoContinueWatching: () => api.get('/api/videos/continue-watching'),
+    videoDownloadUrl: (id) => api.get(`/api/videos/${id}/download-url`),
+    videoReport: (id, data) => api.post(`/api/videos/${id}/report`, data),
 
     // Uploads
     uploadFile: (file, extra) => api.upload('/api/uploads', file, extra),

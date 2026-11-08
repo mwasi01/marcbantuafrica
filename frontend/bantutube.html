@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>BantuTube | Marcbantu Africa</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BantuTube">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/assets/icons/bantutube-192.png">
+<link rel="icon" type="image/png" href="/assets/icons/bantutube-192.png">
+
+<meta name="theme-color" content="#1a3c2e">
+<link rel="canonical" href="https://marcbantuafrica.com/bantutube">
+    <link rel="manifest" href="/bantutube-manifest.json">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+<link rel="stylesheet" href="/assets/css/main.css">
+<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="/assets/css/bantutube.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand"><i class="fas fa-seedling"></i><span>Marcbantu <span>Africa</span></span></div>
+    <nav class="sidebar-nav">
+      <div class="section-label">Main</div>
+      <a href="/dashboard.html"><i class="fas fa-th-large"></i> Dashboard</a>
+      <a href="/records.html"><i class="fas fa-book"></i> Farm Records</a>
+      <a href="/planning.html"><i class="fas fa-calendar-alt"></i> Planning</a>
+      <a href="/finance.html"><i class="fas fa-chart-pie"></i> Finance</a>
+      <a href="/decisions.html"><i class="fas fa-lightbulb"></i> Decisions</a>
+      <div class="section-label">Operations</div>
+      <a href="/operations.html"><i class="fas fa-tasks"></i> Operations</a>
+      <a href="/market.html"><i class="fas fa-store"></i> Market & Sales</a>
+      <a href="/weather.html"><i class="fas fa-cloud-sun"></i> Weather</a>
+      <a href="/pest.html"><i class="fas fa-bug"></i> Pest & Disease</a>
+      <div class="section-label">Community</div>
+      <a href="/feed.html"><i class="fas fa-users"></i> Feed</a>
+      <a href="/bantutube.html" class="active"><i class="fas fa-play-circle"></i> BantuTube</a>
+      <a href="/messages.html"><i class="fas fa-comments"></i> Messages <span id="msg-badge-sidebar" style="display:none;background:#c0392b;color:#fff;font-size:10px;padding:1px 6px;border-radius:20px;margin-left:auto"></span></a>
+      <a href="/learning.html"><i class="fas fa-graduation-cap"></i> Learning</a>
+      <a href="/profile.html"><i class="fas fa-user-circle"></i> My Profile</a>
+      <div class="section-label">Account</div>
+      <a href="#" data-action="logout"><i class="fas fa-sign-out-alt"></i> Log Out</a>
+    </nav>
+  </aside>
+
+  <main class="main-content bt-main" id="bt-main">
+    <div class="topbar bt-topbar">
+      <div class="bt-topbar-left">
+        <button class="menu-toggle-app"><i class="fas fa-bars"></i></button>
+        <h1 class="bt-title"><i class="fas fa-play-circle"></i> BantuTube</h1>
+      </div>
+      <div class="bt-search-wrap">
+        <i class="fas fa-search"></i>
+        <input type="text" id="bt-search" placeholder="Search videos, channels, topics...">
+        <button id="bt-search-clear" title="Clear" style="display:none"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="bt-topbar-right">
+        <button class="bt-btn bt-btn-primary" id="bt-upload-btn"><i class="fas fa-video"></i> Upload</button>
+      </div>
+    </div>
+
+    <div class="bt-tabs" id="bt-tabs">
+      <button class="bt-tab active" data-tab="foryou"><i class="fas fa-fire"></i> For You</button>
+      <button class="bt-tab" data-tab="shorts"><i class="fas fa-bolt"></i> Shorts</button>
+      <button class="bt-tab" data-tab="following"><i class="fas fa-user-check"></i> Following</button>
+      <button class="bt-tab" data-tab="categories"><i class="fas fa-th"></i> Categories</button>
+      <button class="bt-tab" data-tab="saved"><i class="fas fa-bookmark"></i> Saved</button>
+      <button class="bt-tab" data-tab="history"><i class="fas fa-history"></i> History</button>
+      <button class="bt-tab" data-tab="continue"><i class="fas fa-play"></i> Continue</button>
+      <button class="bt-tab" data-tab="mine"><i class="fas fa-user"></i> My Channel</button>
+    </div>
+
+    <div class="bt-categories" id="bt-categories" style="display:none">
+      <button class="bt-chip active" data-cat="">All</button>
+      <button class="bt-chip" data-cat="maize">Maize</button>
+      <button class="bt-chip" data-cat="dairy">Dairy</button>
+      <button class="bt-chip" data-cat="poultry">Poultry</button>
+      <button class="bt-chip" data-cat="horticulture">Horticulture</button>
+      <button class="bt-chip" data-cat="weather">Weather</button>
+      <button class="bt-chip" data-cat="finance">Finance</button>
+      <button class="bt-chip" data-cat="pest">Pest</button>
+      <button class="bt-chip" data-cat="equipment">Equipment</button>
+      <button class="bt-chip" data-cat="other">Other</button>
+    </div>
+
+    <div id="bt-content"></div>
+  </main>
+</div>
+
+<!-- Shorts fullscreen container (mobile) -->
+<div id="bt-shorts-fs" class="bt-shorts-fs" style="display:none">
+  <button class="bt-shorts-close" id="bt-shorts-close"><i class="fas fa-times"></i></button>
+  <div class="bt-shorts-scroll" id="bt-shorts-scroll"></div>
+</div>
+
+<!-- Video watch modal -->
+<div id="bt-watch" class="bt-watch" style="display:none"></div>
+
+<!-- Upload modal -->
+<div id="bt-upload" class="bt-upload" style="display:none"></div>
+
+<!-- hls.js for Cloudflare Stream HLS playback -->
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script src="/assets/js/bantutube.js"></script>
+<script>
+  // Register the scoped BantuTube service worker (separate from main app)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/bantutube-sw.js', {
+        scope: '/bantutube',
+        updateViaCache: 'none'
+      }).then((reg) => {
+        console.log('[bantutube-sw] registered', reg.scope);
+      }).catch((err) => console.warn('[bantutube-sw] failed', err));
+    });
+  }
+</script>
+</body>
+</html>
