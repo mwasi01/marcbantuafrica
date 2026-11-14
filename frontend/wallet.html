@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marcbantu Coin | Marcbantu Africa</title>
+    <meta name="theme-color" content="#1a3c2e">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/assets/css/main.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+
+<body>
+
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand"><i class="fas fa-seedling"></i><span>Marcbantu <span>Africa</span></span></div>
+            <nav class="sidebar-nav">
+                <div class="section-label">Main</div>
+                <a href="/dashboard.html"><i class="fas fa-th-large"></i> Dashboard</a>
+                <a href="/records.html"><i class="fas fa-book"></i> Farm Records</a>
+                <a href="/finance.html"><i class="fas fa-chart-pie"></i> Finance</a>
+                <a href="/wallet.html" class="active"><i class="fas fa-coins"></i> Marcbantu Coin</a>
+                <div class="section-label">Operations</div>
+                <a href="/market.html"><i class="fas fa-store"></i> Market &amp; Sales</a>
+                <a href="/weather.html"><i class="fas fa-cloud-sun"></i> Weather</a>
+                <a href="/pest.html"><i class="fas fa-bug"></i> Pest &amp; Disease</a>
+                <div class="section-label">Growth</div>
+                <a href="/feed.html"><i class="fas fa-users"></i> Feed</a>
+                <a href="/messages.html"><i class="fas fa-comments"></i> Messages</a>
+                <a href="/learning.html"><i class="fas fa-graduation-cap"></i> Learning</a>
+                <a href="/profile.html"><i class="fas fa-user-circle"></i> My Profile</a>
+                <div class="section-label">Account</div>
+                <a href="#" data-action="logout"><i class="fas fa-sign-out-alt"></i> Log Out</a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <div class="topbar">
+                <div style="display:flex;align-items:center;gap:1rem">
+                    <button class="menu-toggle-app"><i class="fas fa-bars"></i></button>
+                    <h1>Marcbantu Coin</h1>
+                </div>
+                <div style="display:flex;gap:.6rem;align-items:center">
+                    <span id="coin-status" class="pill" style="background:#eef6ec;color:#1a3c2e;padding:6px 12px;border-radius:20px;font-weight:700">ACTIVE</span>
+                </div>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Balance</div>
+                    <div class="kpi-value" id="coin-balance">0 MBC</div>
+                    <div class="kpi-sub">Spendable inside Marcbantu</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Lifetime earned</div>
+                    <div class="kpi-value" id="coin-earned">0 MBC</div>
+                    <div class="kpi-sub">Courses, records, referrals</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Lifetime spent</div>
+                    <div class="kpi-value" id="coin-spent">0 MBC</div>
+                    <div class="kpi-sub">Sent and redeemed</div>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3><i class="fas fa-paper-plane"></i> Send coins</h3>
+                    </div>
+                    <p style="color:#8a9c8c;font-size:.9rem;margin:0 0 12px">
+                        Instant, free, and retry-safe — a dropped connection can never send twice.
+                    </p>
+                    <label class="field-label" for="coin-recipient-search">Who are you sending to?</label>
+                    <input id="coin-recipient-search" type="text" placeholder="Search farmers by name" autocomplete="off"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:6px">
+                    <div id="coin-recipient-results" style="margin-bottom:6px"></div>
+                    <div id="coin-recipient-chosen" style="color:#1a3c2e;font-weight:600;margin-bottom:10px"></div>
+
+                    <label class="field-label" for="coin-amount">Amount (whole coins)</label>
+                    <input id="coin-amount" type="number" min="1" step="1" placeholder="e.g. 25"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:10px">
+
+                    <label class="field-label" for="coin-note">Note (optional)</label>
+                    <input id="coin-note" type="text" maxlength="200" placeholder="e.g. for seedlings"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:12px">
+
+                    <button id="coin-send" class="btn-primary" style="width:100%">
+                        <i class="fas fa-paper-plane"></i> Send coins
+                    </button>
+                </div>
+
+                <div class="panel" id="coin-topup-panel">
+                    <div class="panel-head">
+                        <h3><i class="fas fa-plus-circle"></i> Add coins</h3>
+                    </div>
+                    <p style="color:#8a9c8c;font-size:.9rem;margin:0 0 12px">
+                        Top-ups are simulated until a payment provider is connected. Nothing is charged.
+                    </p>
+                    <label class="field-label" for="coin-topup-amount">Amount</label>
+                    <input id="coin-topup-amount" type="number" min="1" step="1" placeholder="e.g. 500"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:12px">
+                    <button id="coin-topup" class="btn-outline" style="width:100%;margin-bottom:10px">
+                        <i class="fas fa-wallet"></i> Top up (mock)
+                    </button>
+                    <hr style="border:0;border-top:1px solid #eef2ea;margin:14px 0">
+                    <h4 style="margin:0 0 8px">Earn your first coins</h4>
+                    <button id="coin-claim-welcome" class="btn-outline" style="width:100%">
+                        <i class="fas fa-gift"></i> Claim welcome bonus (+50)
+                    </button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <h3><i class="fas fa-receipt"></i> Recent activity</h3>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>When</th>
+                                <th>What</th>
+                                <th>Type</th>
+                                <th style="text-align:right">Change</th>
+                            </tr>
+                        </thead>
+                        <tbody id="coin-activity-body">
+                            <tr>
+                                <td colspan="4" style="text-align:center;padding:30px;color:#8a9c8c">Loading…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3><i class="fas fa-seedling"></i> Ways to earn</h3>
+                    </div>
+                    <div id="coin-rewards" style="color:#8a9c8c">Loading…</div>
+                </div>
+                <div class="panel">
+                    <div class="panel-head">
+                        <h3><i class="fas fa-trophy"></i> Top earners</h3>
+                    </div>
+                    <div id="coin-leaderboard" style="color:#8a9c8c">Loading…</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/wallet.js"></script>
+    <script src="/assets/js/offline.js"></script>
+    <script src="/assets/js/register-sw.js"></script>
+</body>
+
+</html>

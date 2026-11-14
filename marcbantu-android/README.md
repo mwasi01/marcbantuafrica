@@ -1,0 +1,72 @@
+# Marcbantu Africa – Android app
+
+Native Android app (Kotlin + Jetpack Compose) for the Marcbantu Africa platform.
+It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
+
+## Features
+
+| Area | What it does |
+|---|---|
+| Account | Log in, register, reset password by SMS code, edit profile, log out |
+| Home | Greeting, local weather and advice, quick actions, this month's income/expenses/profit, tasks, market prices, recent activity |
+| Farmer Feed | For you / Following / My posts tabs, photo and video posts, likes, comments, follow, share, message the author |
+| Messages | Conversations, live chat (refreshes every 4 s), photo and file attachments, read receipts, farmer search |
+| Market | Nearest markets by GPS, all prices with crop search and 7-day trend, sales tracking |
+| Farms | Add farms with a GPS location, choose the active farm |
+| Records | Log farm activity, filter by type, **works offline** |
+| Money | Income/expense dashboard, 6-month chart, top expenses, M-Pesa reference, **works offline** |
+| Tasks | To do / in progress / overdue / done, one-tap complete |
+| Weather | Current weather, 7-day forecast, farm advice, severe-weather warnings |
+| Pests | Crop doctor (camera or gallery plus symptoms), pest library, scouting reports |
+| Learning | Courses and enrolment, community forum, Bantu AI assistant chat |
+| BantuTube | Video catalogue with categories, native HLS player (ExoPlayer), like, save, comment, share |
+| Decision tools | Gross margin, break-even and loan affordability calculators (fully offline) |
+| Settings | Light / dark / system theme, sync status, clear cache |
+
+### What it adds over the web version
+- **Offline-first**: every screen you have opened is saved on the phone and shown when you lose signal.
+  New records, transactions, tasks, sales and scouting reports made while offline are queued and synced automatically when the network returns.
+- Native GPS, camera, photo picker, share sheet and HLS video player.
+- Pull-to-refresh everywhere, unread badges, dark mode.
+
+## Build
+
+Requirements: Android Studio (or its bundled JDK) and Android SDK 37.
+
+```powershell
+$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat assembleDebug     # app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat assembleRelease   # app\build\outputs\apk\release\app-release.apk
+```
+
+Or open this folder in Android Studio and press **Run**.
+
+The release build is currently signed with the **debug key** so it installs straight away.
+Before publishing to Google Play, create your own keystore and add a `signingConfigs { release { … } }` block in `app/build.gradle.kts`.
+
+## Configuration
+- API base URL: `buildConfigField("String", "API_BASE", …)` in `app/build.gradle.kts`.
+  For a local wrangler dev server from the emulator, use `http://10.0.2.2:8787` (cleartext is already allowed for that host).
+- Package id: `com.marcbantu.africa` (debug builds use `com.marcbantu.africa.debug`, so both can be installed side by side).
+
+## Code layout
+
+```
+app/src/main/java/com/marcbantu/africa/
+  MainActivity.kt, MarcbantuApp.kt   entry point, image loader
+  data/Api.kt          HTTP client, response cache, offline write queue, uploads
+  data/Session.kt      token, profile and theme storage
+  data/FarmStore.kt    farms cache and active farm
+  data/Json.kt         tolerant JSON helpers and formatters
+  ui/                  theme, navigation, shared components, root shell
+  ui/screens/          one file per feature area
+```
+
+## Not yet in the app
+- Voice and video calls are **in**, via WebRTC (`CallActivity`), signalling through the
+  existing `/api/calls/*` endpoints and Cloudflare TURN. Known limits: an incoming call
+  only rings while the app is open (10-second poll, no push), and audio stops if the app
+  is backgrounded because there is no foreground service yet.
+- Uploading videos to BantuTube: watching works. Uploading goes through Cloudflare Stream direct upload and is still web-only.
+- Push notifications: the app checks for new messages and notifications every 30 s while open.
+  Notifications when the app is closed need Firebase Cloud Messaging (the backend already has `/api/notifications/register-device`).

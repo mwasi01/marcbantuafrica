@@ -134,8 +134,11 @@
                             </div>
                             <div style="flex:1;">
                                 <div style="font-weight:600; color:#1a3c2e; font-size:.9rem;">${l.title}</div>
-                                <div style="font-size:.78rem; color:#8a9c8c;">${l.duration_minutes || 0} min</div>
+                                <div style="font-size:.78rem; color:#8a9c8c;">${l.page_count ? `Page count ${l.page_count} · ` : ''}${l.duration_minutes || 0} min</div>
                             </div>
+                            <button class="btn-icon" data-action="read-lesson" data-lesson-id="${l.id}" title="Read lesson">
+                                <i class="fas fa-book-open"></i>
+                            </button>
                             <button class="btn-icon" data-action="toggle-lesson" data-lesson-id="${l.id}" data-course-id="${c.id}" data-completed="${l.completed ? 1 : 0}" title="${l.completed ? 'Mark incomplete' : 'Mark complete'}">
                                 <i class="fas fa-${l.completed ? 'undo' : 'check'}"></i>
                             </button>
@@ -303,6 +306,73 @@
         box.scrollTop = box.scrollHeight;
         return id;
     }
+
+    // ============================================================ lesson reader
+    async function openLesson(lessonId) {
+        const r = await Api.getLesson(lessonId);
+        if (!r.ok) { Toast.error(r.error || 'Could not load lesson'); return; }
+        const l = r.data || {};
+        const pages = l.pages || [];
+        const refs = l.references || [];
+        const modal = Modal.open('<div id="lesson-reader" style="padding:26px;max-width:760px;max-height:85vh;overflow-y:auto;"></div>');
+        const box = modal.querySelector('#lesson-reader');
+        let page = 0;
+
+        const esc = (s) => String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        function paragraphs(text) {
+            return String(text || '').split(/\n\s*\n/)
+                .map((p) => `<p style="margin:0 0 14px">${esc(p).replace(/\n/g, '<br>')}</p>`)
+                .join('');
+        }
+
+        function references() {
+            if (!refs.length) return '';
+            return `<div style="margin-top:26px;padding-top:16px;border-top:1px solid #eef1ea">
+                <h4 style="color:#1a3c2e;margin:0 0 10px"><i class="fas fa-book"></i> References and further reading</h4>
+                <ol style="margin:0;padding-left:20px;color:#4a5a4a;font-size:.85rem;line-height:1.6">
+                ${refs.map((x) => `<li style="margin-bottom:8px">${esc(x.authors || '')}${x.authors ? ' ' : ''}(${x.year || 'n.d.'}). <em>${esc(x.title)}</em>. ${esc(x.publisher || '')}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:#2f5d3a">link</a>` : ''}</li>`).join('')}
+                </ol></div>`;
+        }
+
+        function render() {
+            const p = pages[page] || { title: l.title, body: l.content || '' };
+            const last = page >= pages.length - 1;
+            box.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+                    <div>
+                        <div style="font-size:.75rem;color:#8a9c8c;text-transform:uppercase;letter-spacing:.06em">${esc((l.course && l.course.title) || '')}</div>
+                        <h2 style="margin:4px 0 0;color:#1a3c2e;font-size:1.35rem">${esc(l.title || '')}</h2>
+                    </div>
+                    <button class="btn-icon" data-action="close" title="Close"><i class="fas fa-times"></i></button>
+                </div>
+                <div style="font-size:.8rem;color:#8a9c8c;margin:8px 0 18px">
+                    Page ${page + 1} of ${pages.length} · ${l.duration_minutes || 0} min
+                </div>
+                <h3 style="color:#2f5d3a;margin:0 0 12px;font-size:1.05rem">${esc(p.title || '')}</h3>
+                <div style="color:#334133;line-height:1.75;font-size:.95rem">${paragraphs(p.body)}</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:24px;padding-top:16px;border-top:1px solid #eef1ea">
+                    <button class="btn-outline" data-action="prev" ${page === 0 ? 'disabled' : ''}><i class="fas fa-arrow-left"></i> Previous</button>
+                    <button class="btn-primary" data-action="next" ${last ? 'disabled' : ''}>Next <i class="fas fa-arrow-right"></i></button>
+                </div>
+                ${last ? references() : ''}
+            `;
+            box.querySelector('[data-action="close"]').addEventListener('click', () => Modal.close(modal));
+            const prevBtn = box.querySelector('[data-action="prev"]');
+            const nextBtn = box.querySelector('[data-action="next"]');
+            if (prevBtn) prevBtn.addEventListener('click', () => { if (page > 0) { page--; render(); box.scrollTop = 0; } });
+            if (nextBtn) nextBtn.addEventListener('click', () => { if (!last) { page++; render(); box.scrollTop = 0; } });
+        }
+        render();
+    }
+
+    document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-action="read-lesson"]');
+        if (!el) return;
+        e.preventDefault();
+        openLesson(parseInt(el.dataset.lessonId, 10));
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         loadAll();

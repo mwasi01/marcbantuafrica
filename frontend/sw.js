@@ -2,8 +2,8 @@
  * Marcbantu Africa — Service Worker (v4).
  * At /sw.js so scope covers whole origin.
  */
-const CACHE_NAME     = 'marcbantu-v4';
-const API_CACHE_NAME = 'marcbantu-api-v4';
+const CACHE_NAME     = 'marcbantu-v10';
+const API_CACHE_NAME = 'marcbantu-api-v10';
 
 const STATIC_ASSETS = [
     '/', '/index.html', '/about.html', '/contact.html', '/partners.html',
@@ -56,8 +56,26 @@ self.addEventListener('fetch', (event) => {
     if (request.method !== 'GET') return;
     if (!url.protocol.startsWith('http')) return;
     if (url.origin !== self.location.origin) return;
+    // Never cache Cloudflare Stream video bytes — too large
+    if (url.hostname.includes('cloudflarestream.com') || url.hostname.includes('videodelivery.net')) return;
 
     if (url.pathname.startsWith('/api/')) {
+        // Never cache the messages endpoint — it must always be fresh
+        if (url.pathname.match(/\/api\/messages\/conversations\/\d+\/messages$/)) {
+            event.respondWith(fetch(request));
+            return;
+        }
+
+        // Cache-first for read endpoints (instant on mobile)
+        if (request.method === 'GET' && (
+            url.pathname === '/api/messages/conversations' ||
+            url.pathname === '/api/messages/unread-count' ||
+            url.pathname.match(/^\/api\/messages\/conversations\/\d+\/messages$/) ||
+            url.pathname === '/api/notifications/unread-count'
+        )) {
+            event.respondWith(staleWhileRevalidate(request, API_CACHE_NAME));
+            return;
+        }
         event.respondWith(networkFirst(request, API_CACHE_NAME));
         return;
     }

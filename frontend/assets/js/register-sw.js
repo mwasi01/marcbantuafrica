@@ -1,22 +1,36 @@
 /**
- * Marcbantu Africa — SW registration.
- * Registers /sw.js at root scope.
+ * Marcbantu Africa — SW registration with forced update checking.
  */
 if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js', { scope: '/' })
-            .then((reg) => {
-                console.log('[SW] registered', reg.scope);
-                reg.addEventListener('updatefound', () => {
-                    const nw = reg.installing;
-                    if (!nw) return;
-                    nw.addEventListener('statechange', () => {
-                        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                            console.log('[SW] new version ready');
-                        }
-                    });
+    window.addEventListener('load', async () => {
+        try {
+            const reg = await navigator.serviceWorker.register('/sw.js', {
+                scope: '/',
+                updateViaCache: 'none'
+            });
+            console.log('[SW] registered', reg.scope);
+
+            reg.update();
+
+            let refreshed = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (refreshed) return;
+                refreshed = true;
+                console.log('[SW] new controller — reloading');
+                window.location.reload();
+            });
+
+            reg.addEventListener('updatefound', () => {
+                const nw = reg.installing;
+                if (!nw) return;
+                nw.addEventListener('statechange', () => {
+                    if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                        nw.postMessage({ type: 'SKIP_WAITING' });
+                    }
                 });
-            })
-            .catch((err) => console.warn('[SW] registration failed', err));
+            });
+        } catch (err) {
+            console.warn('[SW] registration failed', err);
+        }
     });
 }

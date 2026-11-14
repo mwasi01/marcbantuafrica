@@ -376,6 +376,23 @@ async def list_calls(request, env):
 # ============================================================
 # TURN CREDENTIALS — proxies Cloudflare Realtime TURN
 # ============================================================
+async def turn_status(request, env):
+    """GET /api/calls/turn-status — is TURN configured? Never leaks secrets."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+
+    token_id = getattr(env, "TURN_TOKEN_ID", None)
+    api_token = getattr(env, "TURN_TOKEN_API_TOKEN", None)
+    configured = bool(token_id and api_token)
+    return success_response({
+        "configured": configured,
+        "key_id_hint": (str(token_id)[:8] + "…") if token_id else None,
+        "has_api_token": bool(api_token),
+        "note": "STUN only until TURN_TOKEN_ID and TURN_TOKEN_API_TOKEN are both set",
+    })
+
+
 async def turn_credentials(request, env):
     """GET /api/calls/turn-credentials
     Returns fresh short-lived ICE servers for the client to use.

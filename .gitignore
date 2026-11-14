@@ -64,3 +64,35 @@ backend/migrations/.tmp/
 # Backup files
 *.bak-*
 *.bak
+# Personal documents — never commit
+*.pdf
+id*.jpeg
+signature.jpeg
+signature_transparent.png
+
+# Large binaries / archives
+*.zip
+*.exe
+*.dmg
+*.iso
+
+# Session artifacts
+Pasted text.txt
+marcbantu-preview.html
+*.log
+
+# Cloudflare local state
+.wrangler/
+.dev.vars
+.env
+
+# Build output
+dist/
+build/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db

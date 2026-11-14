@@ -332,8 +332,36 @@ def chunk_insert_statement(stmt: Statement, chunk_size: int = 50) -> list[Statem
 # ============================================================
 # Wrangler CLI
 # ============================================================
+def _npx_argv() -> list[str]:
+    """Return the argv prefix used to run `npx`.
+
+    On Windows npm ships `npx` as an `npx.cmd` shim. CreateProcess cannot
+    launch a .cmd directly, and routing it through `cmd /c` splits the
+    quoted shim path at the first space ("'C:\\Program' is not recognized
+    as an internal or external command"). Node also ships
+    `node_modules/npm/bin/npx-cli.js`, which runs as a plain node.exe
+    invocation with no shell quoting at all, so prefer that.
+    """
+    if os.name != "nt":
+        return [shutil.which("npx") or "npx"]
+
+    node = shutil.which("node")
+    if node:
+        node_exe = Path(node).resolve()
+        for cli in (
+            node_exe.parent / "node_modules" / "npm" / "bin" / "npx-cli.js",
+            node_exe.parent.parent / "lib" / "node_modules" / "npm" / "bin" / "npx-cli.js",
+        ):
+            if cli.exists():
+                return [str(node_exe), str(cli)]
+
+    # Last resort: the .cmd shim, which only works if npm's directory has
+    # no spaces in its path.
+    return [shutil.which("npx.cmd") or "npx.cmd"]
+
+
 def _wrangler_base(remote: bool) -> list[str]:
-    cmd = ["npx", "wrangler", "d1", "execute", DB_NAME, "--json"]
+    cmd = _npx_argv() + ["wrangler", "d1", "execute", DB_NAME, "--json"]
     cmd.append("--remote" if remote else "--local")
     return cmd
 
@@ -645,7 +673,9 @@ def main() -> int:
 
     remote = args.remote
 
-    if shutil.which("npx") is None:
+    npx_prefix = _npx_argv()
+    npx_exe = npx_prefix[0]
+    if not (Path(npx_exe).exists() or shutil.which(npx_exe)):
         fail("`npx` not found. Install Node.js first.")
         return 2
 

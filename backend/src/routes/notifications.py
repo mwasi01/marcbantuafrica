@@ -87,7 +87,8 @@ async def mark_all_read(request, env):
 
     db = DB(env)
     await db.execute("""
-        UPDATE notifications SET read_at IS NOT NULL, read_at = datetime('now')
+        UPDATE notifications
+        SET read_at = datetime('now')
         WHERE farmer_id = ? AND read_at IS NULL
     """, [user['id']])
 

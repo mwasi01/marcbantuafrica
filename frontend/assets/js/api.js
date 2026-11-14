@@ -403,6 +403,7 @@ const Api = {
     listCourses: (params) => api.get('/api/learning/courses', params),
     getCourse: (id) => api.get(`/api/learning/courses/${id}`),
     listLessons: (courseId) => api.get(`/api/learning/courses/${courseId}/lessons`),
+    getLesson: (lessonId) => api.get(`/api/learning/lessons/${lessonId}`),
     enroll: (courseId) => api.post('/api/learning/enroll', { course_id: courseId }),
     myCourses: () => api.get('/api/learning/my-courses'),
     updateProgress: (data) => api.post('/api/learning/progress', data),
@@ -439,6 +440,16 @@ const Api = {
     dmUpload: (file, extra) => api.upload('/api/uploads', file, Object.assign({ context: 'dm' }, extra || {})),
     dmUploadPresign: (data) => api.post('/api/uploads/presign', data),
     dmUploadComplete: (data) => api.post('/api/uploads/complete', data),
+
+    // Marcbantu Coin (internal credits)
+    coinWallet: () => api.get('/api/coin/wallet'),
+    coinTransactions: (params) => api.get('/api/coin/transactions', params),
+    coinTransfer: (data) => api.post('/api/coin/transfer', data),
+    coinEarn: (data) => api.post('/api/coin/earn', data),
+    coinRedeem: (data) => api.post('/api/coin/redeem', data),
+    coinTopup: (data) => api.post('/api/coin/topup', data),
+    coinLeaderboard: (params) => api.get('/api/coin/leaderboard', params),
+    coinStats: () => api.get('/api/coin/stats'),
 
     // Farmer Feed (social layer)
     feedList: (params) => api.get('/api/feed', params),

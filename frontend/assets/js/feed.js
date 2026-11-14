@@ -334,14 +334,18 @@
             const fileInput = form.querySelector('#mediaFile');
             if (fileInput?.files?.length) {
                 const upload = await Api.uploadFile(fileInput.files[0], { context: 'post' });
+                console.log('[feed] upload response:', JSON.stringify(upload, null, 2));
                 if (!upload.ok) {
                     Toast.error('Image upload failed: ' + (upload.error || 'unknown'));
                     submitBtn.disabled = false;
                     submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Post';
                     return;
                 }
-                mediaUrl = upload.data?.url || upload.data?.file_url || null;
-                mediaType = 'image';
+                // Try multiple possible shapes
+                const d = upload.data || {};
+                mediaUrl = d.url || d.file_url || d.media_url || (d.file_key ? ('https://api.marcbantuafrica.com/files/' + d.file_key) : null);
+                console.log('[feed] resolved mediaUrl:', mediaUrl);
+                mediaType = mediaUrl ? 'image' : 'none';
             }
 
             const payload = {

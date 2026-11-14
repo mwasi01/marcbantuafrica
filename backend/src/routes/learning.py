@@ -5,6 +5,7 @@ AI chatbot, forum discussions, expert consultations.
 """
 
 import json
+from services import coin_service as coin
 from utils import (
     success_response,
     error_response,
@@ -116,7 +117,8 @@ async def get_course(request, env, course_id: int):
     # Lessons
     course["lessons"] = await db.query(
         """
-        SELECT id, title, content, video_url, order_num, duration_minutes
+        SELECT id, title, content, video_url, order_num, duration_minutes,
+               (SELECT COUNT(*) FROM lesson_pages p WHERE p.lesson_id = lessons.id) AS page_count
         FROM lessons WHERE course_id = ?
         ORDER BY order_num
     """,
@@ -156,7 +158,8 @@ async def list_lessons(request, env, course_id: int):
 
     lessons = await db.query(
         """
-        SELECT id, title, content, video_url, pdf_url, order_num, duration_minutes
+        SELECT id, title, content, video_url, pdf_url, order_num, duration_minutes,
+               (SELECT COUNT(*) FROM lesson_pages p WHERE p.lesson_id = lessons.id) AS page_count
         FROM lessons WHERE course_id = ?
         ORDER BY order_num
     """,
@@ -181,6 +184,83 @@ async def list_lessons(request, env, course_id: int):
         l["completed"] = l["id"] in completed_lesson_ids
 
     return success_response(lessons)
+
+
+# ============================================================
+# LESSON — READ (pages + evidence base)
+# ============================================================
+async def get_lesson(request, env, lesson_id: int):
+    """GET /api/learning/lessons/:id
+
+    Returns the lesson with its ordered pages and the references that back
+    its claims. Lessons that predate paged content fall back to their single
+    `content` field so no lesson is ever blank.
+    """
+    user, err = require_auth(request, env)
+    if err:
+        return err
+
+    db = DB(env)
+    lesson = await db.query_one(
+        "SELECT id, course_id, title, content, video_url, audio_url, pdf_url,"
+        " order_num, duration_minutes FROM lessons WHERE id = ?",
+        [lesson_id],
+    )
+    if not lesson:
+        return error_response(
+            "Lesson not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND
+        )
+
+    course = await db.query_one(
+        "SELECT id, title FROM courses WHERE id = ?", [lesson["course_id"]]
+    )
+
+    pages = await db.query(
+        "SELECT page_num, title, body FROM lesson_pages WHERE lesson_id = ? ORDER BY page_num",
+        [lesson_id],
+    )
+    if not pages and lesson.get("content"):
+        pages = [{"page_num": 1, "title": lesson["title"], "body": lesson["content"]}]
+
+    references = await db.query(
+        "SELECT cite_key, title, authors, year, publisher, url, note"
+        " FROM lesson_references WHERE lesson_id = ?"
+        " ORDER BY year DESC, title",
+        [lesson_id],
+    )
+
+    prev_lesson = await db.query_one(
+        "SELECT id, title FROM lessons WHERE course_id = ? AND order_num < ?"
+        " ORDER BY order_num DESC LIMIT 1",
+        [lesson["course_id"], lesson["order_num"]],
+    )
+    next_lesson = await db.query_one(
+        "SELECT id, title FROM lessons WHERE course_id = ? AND order_num > ?"
+        " ORDER BY order_num ASC LIMIT 1",
+        [lesson["course_id"], lesson["order_num"]],
+    )
+
+    enrollment = await db.query_one(
+        "SELECT id FROM enrollments WHERE farmer_id = ? AND course_id = ?",
+        [user["id"], lesson["course_id"]],
+    )
+    completed = False
+    if enrollment:
+        row = await db.query_one(
+            "SELECT completed FROM lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+            [enrollment["id"], lesson_id],
+        )
+        completed = bool(row and row.get("completed"))
+
+    lesson["pages"] = pages
+    lesson["page_count"] = len(pages)
+    lesson["references"] = references
+    lesson["course"] = course
+    lesson["prev"] = prev_lesson
+    lesson["next"] = next_lesson
+    lesson["completed"] = completed
+    lesson["enrolled"] = enrollment is not None
+    return success_response(lesson)
 
 
 # ============================================================
@@ -336,9 +416,10 @@ async def update_progress(request, env):
 
     # Upsert lesson progress
     existing = await db.query_one(
-        "SELECT id FROM lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
+        "SELECT id, completed FROM lesson_progress WHERE enrollment_id = ? AND lesson_id = ?",
         [enrollment["id"], lesson_id],
     )
+    was_completed = bool(existing and existing.get("completed"))
 
     if existing:
         await db.update(
@@ -392,6 +473,27 @@ async def update_progress(request, env):
         [enrollment["id"]],
     )
 
+    # ------------------------------------------------------------
+    # Marcbantu Coin — rewards for real learning events
+    # ------------------------------------------------------------
+    # Awarded here, on the server, from the event itself. The coin claim
+    # table has UNIQUE(farmer_id, reward_code, ref_id), so replaying this
+    # request cannot pay twice, and a reward failure never blocks the
+    # farmer's progress.
+    awarded = []
+
+    async def _award(code: str, ref: str):
+        try:
+            result = await coin.try_award(db, user["id"], code, ref_id=ref)
+        except Exception as exc:  # noqa: BLE001 - never fail the request
+            log_event("coin_award_failed", {"code": code, "ref": ref, "error": str(exc)})
+            return
+        if result:
+            awarded.append({"code": code, "amount": int(result.get("amount") or 0)})
+
+    if completed and not was_completed and lesson_id:
+        await _award("lesson_complete", str(lesson_id))
+
     # Completion notification
     if is_complete:
         course = await db.query_one(
@@ -406,6 +508,7 @@ async def update_progress(request, env):
                 "message": f"You've completed {course['title'] if course else 'the course'}. Certificate available.",
             },
         )
+        await _award("course_complete", str(course_id))
 
     return success_response(
         {
@@ -413,6 +516,7 @@ async def update_progress(request, env):
             "completed": bool(is_complete),
             "completed_lessons": completed_lessons,
             "total_lessons": total_lessons,
+            "awarded": awarded,
         },
         message="Progress updated",
     )
@@ -1218,3 +1322,4 @@ async def learning_dashboard(request, env):
             "upcoming_consultations": consultations,
         }
     )
+    

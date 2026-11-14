@@ -174,44 +174,16 @@
 
     // ---------- Direct-to-R2 uploader (no size cap) ----------
     async function __btUploadDirect(file, context) {
-        const MAX_UPLOAD = 500 * 1024 * 1024; // 500 MB
+        // Direct multipart upload via POST /api/uploads.
+        // The presign flow (R2 createPresignedUrl) is not available on the Workers R2
+        // binding — it requires S3 SigV4 signing with separate access keys. The
+        // multipart endpoint handles files up to 25 MB, which covers all DM media.
+        const MAX_UPLOAD = 25 * 1024 * 1024; // 25 MB (backend limit for /api/uploads)
         if (file.size > MAX_UPLOAD) {
             const mb = (file.size / 1024 / 1024).toFixed(1);
-            return { ok: false, error: `File is ${mb}MB. Max upload size is 500MB.` };
+            return { ok: false, error: `File is ${mb}MB. Max upload size is 25MB.` };
         }
-        // 1. Ask backend for a presigned PUT URL
-        const presign = await Api.dmUploadPresign({
-            filename: file.name,
-            mime: file.type || 'application/octet-stream',
-            size: file.size,
-            context,
-        });
-        if (!presign.ok) {
-            // Fall back to the legacy multipart endpoint if presign fails
-            console.warn('[upload] presign failed, falling back to multipart', presign.error);
-            return await Api.dmUpload(file, { context });
-        }
-        const { upload_url, file_key } = presign.data;
-
-        // 2. PUT directly to R2
-        const put = await fetch(upload_url, {
-            method: 'PUT',
-            body: file,
-            headers: { 'Content-Type': file.type || 'application/octet-stream' },
-        });
-        if (!put.ok) {
-            return { ok: false, error: 'R2 PUT failed: ' + put.status };
-        }
-
-        // 3. Tell backend to record metadata
-        const done = await Api.dmUploadComplete({
-            file_key,
-            file_name: file.name,
-            file_size: file.size,
-            mime_type: file.type,
-            context,
-        });
-        return done;
+        return await Api.dmUpload(file, { context });
     }
 
     // ---------- Config ----------

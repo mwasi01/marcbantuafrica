@@ -7,6 +7,7 @@
 (function () {
     'use strict';
 
+    console.log('[app.js] Loaded v6-mobile-bell at', new Date().toISOString());
     // ============================================================
     // DOM HELPERS
     // ============================================================
@@ -265,6 +266,21 @@
                 });
             }
 
+            // Marcbantu Coin lives in the sidebar of every page. The markup is
+            // static per page, so insert it once here instead of editing 23 files.
+            const nav = $('.sidebar-nav');
+            if (nav && !nav.querySelector('a[href="/wallet.html"]')) {
+                const coinLink = document.createElement('a');
+                coinLink.href = '/wallet.html';
+                coinLink.innerHTML = '<i class="fas fa-coins"></i> Marcbantu Coin';
+                const financeLink = nav.querySelector('a[href="/finance.html"]');
+                if (financeLink && financeLink.parentNode === nav) {
+                    nav.insertBefore(coinLink, financeLink.nextSibling);
+                } else {
+                    nav.appendChild(coinLink);
+                }
+            }
+
             // Highlight active nav
             const currentPath = window.location.pathname.split('/').pop() || 'dashboard.html';
             $$('.sidebar-nav a').forEach((link) => {
@@ -307,68 +323,159 @@
     // NOTIFICATIONS
     // ============================================================
     const Notifications = {
-        async updateBadge() {
-            if (!Auth.isLoggedIn()) return;
-            const result = await Api.unreadCount();
-            if (!result.ok) return;
+    panel: null,
+
+    async updateBadge() {
+        if (!Auth.isLoggedIn()) return;
+
+        const result = await Api.unreadCount();
+        if (result.ok) {
             const count = result.data?.unread_count || 0;
-            const badges = $$('.notification-badge');
-            badges.forEach((b) => {
-                b.textContent = count;
+            $$('.notification-badge').forEach((b) => {
+                b.textContent = count > 99 ? '99+' : count;
                 b.style.display = count > 0 ? 'flex' : 'none';
             });
-        },
+        }
 
-        async load() {
-            const panel = $('#notificationPanel');
-            if (!panel) return;
-            const result = await Api.listNotifications({ limit: 10 });
-            if (!result.ok) return;
-            const { notifications, unread_count } = result.data || {};
-            this.render(panel, notifications || []);
-            await this.updateBadge();
-        },
+        const msgResult = await Api.dmUnreadCount();
+        if (msgResult.ok) {
+            const msgCount = msgResult.data?.unread_count || 0;
+            $$('#msg-badge-sidebar').forEach((b) => {
+                b.textContent = msgCount > 99 ? '99+' : msgCount;
+                b.style.display = msgCount > 0 ? 'inline-block' : 'none';
+            });
+        }
+    },
 
-        render(panel, items) {
-            if (!items.length) {
-                panel.innerHTML = `<div style="padding:20px; text-align:center; color:#8a9c8c; font-size:13px;">No notifications yet</div>`;
-                return;
+    async load() {
+        if (!this.panel) return;
+        const result = await Api.listNotifications({ limit: 15 });
+        if (!result.ok) {
+            this.panel.innerHTML = '<div style="padding:20px;text-align:center;color:#c0392b;font-size:13px">Failed to load</div>';
+            return;
+        }
+        const data = result.data || {};
+        const items = data.notifications || (Array.isArray(data) ? data : []);
+        this.render(this.panel, items);
+        await this.updateBadge();
+    },
+
+    render(panel, items) {
+        if (!items.length) {
+            panel.innerHTML = '<div style="padding:30px; text-align:center; color:#8a9c8c; font-size:13px;"><i class="fas fa-bell-slash" style="font-size:1.5rem; display:block; margin-bottom:.5rem; opacity:.4"></i>No notifications yet</div>';
+            return;
+        }
+        panel.innerHTML = items.map((n) => '<div style="padding:12px 16px; border-bottom:1px solid #eef1ea; cursor:pointer; ' + (!n.read_at ? 'background:#fbfcf9;' : '') + '" onclick="window.MarkAsRead(' + n.id + ', this)"><div style="display:flex; gap:10px; align-items:flex-start;"><i class="fas fa-' + this.iconFor(n.type) + '" style="color:#d4a017; margin-top:3px; width:16px; text-align:center;"></i><div style="flex:1; min-width:0;"><div style="font-weight:600; font-size:13px; color:#1a3c2e;">' + (n.title || 'Notification') + '</div><div style="font-size:12px; color:#4a5a4a; margin-top:2px; word-wrap:break-word;">' + (n.message || '') + '</div><div style="font-size:11px; color:#8a9c8c; margin-top:4px;">' + Fmt.dateRelative(n.created_at) + '</div></div></div></div>').join('') + '<div style="padding:12px; text-align:center;"><button onclick="window.Notifications.markAllRead()" style="padding:6px 14px; border-radius:20px; background:#e8f0e1; color:#1a3c2e; border:none; cursor:pointer; font-weight:600; font-size:.82rem; font-family:inherit;">Mark all as read</button></div>';
+    },
+
+    async markAllRead() {
+        await Api.markAllRead();
+        await this.updateBadge();
+        await this.load();
+    },
+
+    togglePanel() {
+        if (!this.panel) return;
+        const isOpen = this.panel.style.display === 'block';
+        if (isOpen) {
+            this.panel.style.display = 'none';
+        } else {
+            this.panel.style.display = 'block';
+            this.load();
+        }
+    },
+
+    init() {
+        const bells = $$('.icon-btn').filter((el) => el.querySelector('.notification-badge'));
+        if (!bells.length) return;
+
+        this.panel = document.createElement('div');
+        this.panel.id = 'notificationPanel';
+        document.body.appendChild(this.panel);
+
+        // Responsive styles — re-applied on every open so they handle orientation changes
+        const applyStyles = () => {
+            const isMobile = window.innerWidth < 640;
+            if (isMobile) {
+                this.panel.style.cssText = [
+                    'position: fixed',
+                    'top: 56px',
+                    'left: 8px',
+                    'right: 8px',
+                    'max-height: 70vh',
+                    'overflow-y: auto',
+                    '-webkit-overflow-scrolling: touch',
+                    'background: #fff',
+                    'border: 1px solid #e2e8dd',
+                    'border-radius: 14px',
+                    'box-shadow: 0 12px 32px rgba(0,0,0,0.18)',
+                    'z-index: 99999',
+                    'display: none'
+                ].join(';');
+            } else {
+                this.panel.style.cssText = [
+                    'position: fixed',
+                    'top: 68px',
+                    'right: 20px',
+                    'width: 360px',
+                    'max-height: 500px',
+                    'overflow-y: auto',
+                    'background: #fff',
+                    'border: 1px solid #e2e8dd',
+                    'border-radius: 14px',
+                    'box-shadow: 0 12px 32px rgba(0,0,0,0.12)',
+                    'z-index: 99999',
+                    'display: none'
+                ].join(';');
             }
+        };
+        applyStyles();
+        window.addEventListener('resize', applyStyles);
 
-            panel.innerHTML = items.map((n) => `
-                <div style="padding:12px; border-bottom:1px solid #eef1ea; cursor:pointer; ${!n.read ? 'background:#fbfcf9;' : ''}"
-                     onclick="MarkAsRead(${n.id}, this)">
-                    <div style="display:flex; gap:10px; align-items:flex-start;">
-                        <i class="fas fa-${this.iconFor(n.type)}" style="color:#d4a017; margin-top:3px;"></i>
-                        <div style="flex:1;">
-                            <div style="font-weight:600; font-size:13px; color:#1a3c2e;">${n.title}</div>
-                            <div style="font-size:12px; color:#4a5a4a; margin-top:2px;">${n.message}</div>
-                            <div style="font-size:11px; color:#8a9c8c; margin-top:4px;">${Fmt.dateRelative(n.created_at)}</div>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        },
+        // Use pointerdown for better touch support
+        bells.forEach((bell) => {
+            bell.style.cursor = 'pointer';
+            bell.style.webkitTapHighlightColor = 'transparent';
+            bell.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                this.togglePanel();
+            });
+        });
 
-        iconFor(type) {
-            return {
-                weather: 'cloud-sun',
-                market: 'tag',
-                reminder: 'bell',
-                alert: 'exclamation-triangle',
-                system: 'cog',
-                finance: 'coins',
-                pest: 'bug',
-                learning: 'graduation-cap',
-            }[type] || 'bell';
-        },
-    };
+        // Outside tap — listen to both click and touchstart
+        const outsideClose = (e) => {
+            if (!this.panel || this.panel.style.display !== 'block') return;
+            // Ignore clicks inside the panel
+            if (this.panel.contains(e.target)) return;
+            // Ignore clicks on the bell itself (handled above)
+            if (bells.some((b) => b.contains(e.target))) return;
+            this.panel.style.display = 'none';
+        };
+        document.addEventListener('click', outsideClose);
+        document.addEventListener('touchstart', outsideClose, { passive: true });
 
-    window.MarkAsRead = async function (id, el) {
-        await Api.markRead(id);
-        if (el) el.style.background = 'transparent';
-        await Notifications.updateBadge();
-    };
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.panel) this.panel.style.display = 'none';
+        });
+
+        this.load();
+    },
+
+    iconFor(type) {
+        return {
+            weather: 'cloud-sun', market: 'tag', reminder: 'bell', alert: 'exclamation-triangle',
+            system: 'cog', finance: 'coins', pest: 'bug', learning: 'graduation-cap',
+            message: 'comment', social: 'users',
+        }[type] || 'bell';
+    },
+};
+
+window.MarkAsRead = async function (id, el) {
+    await Api.markRead(id);
+    if (el) el.style.background = 'transparent';
+    await Notifications.updateBadge();
+};
 
     // ============================================================
     // OFFLINE HANDLING
@@ -430,7 +537,7 @@
         initOfflineBanner();
 
         if (Auth.isLoggedIn()) {
-            Notifications.updateBadge();
+            Notifications.init();
         }
     });
 
@@ -445,4 +552,5 @@
     window.Fmt = Fmt;
     window.Toast = Toast;
     window.Modal = Modal;
+    window.Notifications = Notifications;
 })();

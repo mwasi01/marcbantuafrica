@@ -33,6 +33,7 @@ from routes import (
     webhooks,
     feed,
     messages,
+    coin,
     calls,
     bantutube,
 )
@@ -188,6 +189,7 @@ ROUTES = [
     ("GET", r"^/api/learning/courses$", learning.list_courses),
     ("GET", r"^/api/learning/courses/(\d+)$", learning.get_course),
     ("GET", r"^/api/learning/courses/(\d+)/lessons$", learning.list_lessons),
+    ("GET", r"^/api/learning/lessons/(\d+)$", learning.get_lesson),
     ("POST", r"^/api/learning/enroll$", learning.enroll),
     ("GET", r"^/api/learning/my-courses$", learning.my_courses),
     ("POST", r"^/api/learning/progress$", learning.update_progress),
@@ -211,7 +213,17 @@ ROUTES = [
     ("POST",   r"^/api/messages/conversations/(\d+)/read$",         messages.mark_read),
     ("GET",    r"^/api/messages/unread-count$",                     messages.unread_total),
     ("DELETE", r"^/api/messages/(\d+)$",                            messages.delete_message),
+    ("POST",   r"^/api/messages/(\d+)/view$",                       messages.view_message),
     ("GET",    r"^/api/messages/search-farmers$",                   messages.search_farmers),
+    # ---------------- MARCBANTU COIN ----------------
+    ("GET",    r"^/api/coin/wallet$",                               coin.get_wallet),
+    ("GET",    r"^/api/coin/transactions$",                         coin.get_transactions),
+    ("POST",   r"^/api/coin/transfer$",                             coin.post_transfer),
+    ("POST",   r"^/api/coin/earn$",                                 coin.post_earn),
+    ("POST",   r"^/api/coin/redeem$",                               coin.post_redeem),
+    ("POST",   r"^/api/coin/topup$",                                coin.post_topup),
+    ("GET",    r"^/api/coin/leaderboard$",                          coin.leaderboard),
+    ("GET",    r"^/api/coin/stats$",                                coin.stats),
     # ---------------- FARMER FEED ----------------
     ("GET",    r"^/api/feed$",                                   feed.list_feed),
     ("POST",   r"^/api/feed/posts$",                             feed.create_post),
@@ -230,6 +242,7 @@ ROUTES = [
     ("GET",    r"^/api/feed/farmer/(\d+)/posts$",                feed.farmer_posts),
     # ---------------- VOICE CALLS (WebRTC signaling) ----------------
     ("GET",    r"^/api/calls/turn-credentials$",             calls.turn_credentials),
+    ("GET",    r"^/api/calls/turn-status$",                  calls.turn_status),
     ("POST",   r"^/api/calls$",                          calls.initiate_call),
     ("GET",    r"^/api/calls$",                          calls.list_calls),
     ("GET",    r"^/api/calls/incoming$",                 calls.poll_incoming),

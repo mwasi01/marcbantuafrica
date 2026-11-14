@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard.html
+Disallow: /records.html
+Disallow: /planning.html
+Disallow: /finance.html
+Disallow: /decisions.html
+Disallow: /operations.html
+Disallow: /market.html
+Disallow: /weather.html
+Disallow: /pest.html
+Disallow: /learning.html
+Disallow: /profile.html
+
+Sitemap: https://marcbantu.africa/sitemap.xml

@@ -16,13 +16,28 @@ from db import DB
 # ============================================================
 # FILE SIZE LIMITS (bytes)
 # ============================================================
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB fallback (use /api/uploads/presign for larger)
+PRESIGN_MAX_FILE_SIZE = 500 * 1024 * 1024  # 500 MB — hard cap for direct-to-R2 uploads
 ALLOWED_TYPES = {
-    'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+    # Images
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif',
+    # Documents
     'application/pdf',
-    'text/csv',
+    'text/csv', 'text/plain',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.ms-excel',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    # Audio (voice notes)
+    'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/m4a', 'audio/x-m4a',
+    'audio/aac', 'audio/wav', 'audio/x-wav',
+    # Video
+    'video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska', 'video/3gpp',
+    'video/ogg', 'video/x-msvideo',
+    # Fallback
+    'application/octet-stream',
 }
 
 
@@ -85,7 +100,7 @@ async def upload_file(request, env):
         return error_response("Upload failed", status=HTTP.INTERNAL_ERROR, code=ErrorCode.INTERNAL_ERROR)
 
     # Build public URL (in production, use a signed URL or public bucket)
-    url = f"https://files.marcbantuafrica.com/{file_key}"
+    url = f"https://api.marcbantuafrica.com/files/{file_key}"
 
     # Save metadata
     db = DB(env)
@@ -116,6 +131,119 @@ async def upload_file(request, env):
         'file_size': file_size,
         'mime_type': content_type,
     }, message="File uploaded", status=HTTP.CREATED)
+
+
+# ============================================================
+# PRESIGNED DIRECT UPLOAD (no size cap — browser uploads to R2)
+# ============================================================
+async def presign_upload(request, env):
+    """POST /api/uploads/presign
+    Body: {filename, mime, size?, context?}
+    Returns: {upload_url, file_key, expires_in}
+    """
+    user, err = require_auth(request, env)
+    if err:
+        return err
+
+    data = await request.json()
+    data = data.to_py() if hasattr(data, 'to_py') else (data or {})
+
+    filename = (data.get('filename') or '').strip()
+    mime = (data.get('mime') or 'application/octet-stream').strip()
+    size = int(data.get('size') or 0)
+
+    if not filename:
+        return error_response("filename required", status=HTTP.BAD_REQUEST, code=ErrorCode.MISSING_FIELD)
+
+    if size and size > PRESIGN_MAX_FILE_SIZE:
+        return error_response(
+            f"File too large ({size // 1024 // 1024}MB). Max is {PRESIGN_MAX_FILE_SIZE // 1024 // 1024}MB.",
+            status=HTTP.BAD_REQUEST,
+            code=ErrorCode.VALIDATION_ERROR,
+        )
+
+    if mime not in ALLOWED_TYPES:
+        return error_response(f"File type not allowed: {mime}",
+                             status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else 'bin'
+    ref = generate_reference('F')
+    file_key = f"uploads/{user['id']}/{ref}.{ext}"
+
+    # Generate a signed PUT URL — valid 15 min
+    try:
+        url = await env.FILES.createPresignedUrl(file_key, {
+            'method': 'PUT',
+            'expiresIn': 900,
+            'headers': {'content-type': mime},
+        })
+    except Exception as e:
+        log_event('r2_presign_failed', {'error': str(e), 'key': file_key})
+        return error_response("Could not create upload URL", status=HTTP.INTERNAL_ERROR, code=ErrorCode.INTERNAL_ERROR)
+
+    return success_response({
+        'upload_url': url,
+        'file_key': file_key,
+        'expires_in': 900,
+    })
+
+
+# ============================================================
+# COMPLETE UPLOAD — record metadata after browser PUT succeeds
+# ============================================================
+async def complete_upload(request, env):
+    """POST /api/uploads/complete
+    Body: {file_key, file_name, file_size, mime_type, context?}
+    Returns: {id, file_key, url, file_name, file_size, mime_type}
+    """
+    user, err = require_auth(request, env)
+    if err:
+        return err
+
+    data = await request.json()
+    data = data.to_py() if hasattr(data, 'to_py') else (data or {})
+
+    file_key = (data.get('file_key') or '').strip()
+    if not file_key:
+        return error_response("file_key required", status=HTTP.BAD_REQUEST, code=ErrorCode.MISSING_FIELD)
+
+    # Verify the object actually exists in R2
+    try:
+        head = await env.FILES.head(file_key)
+        if not head:
+            return error_response("File not found in storage", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+        actual_size = head.size if hasattr(head, 'size') else None
+    except Exception:
+        actual_size = None
+
+    url = f"https://api.marcbantuafrica.com/files/{file_key}"
+
+    file_name = data.get('file_name') or file_key.rsplit('/', 1)[-1]
+    file_size = int(data.get('file_size') or actual_size or 0)
+    mime = data.get('mime_type') or 'application/octet-stream'
+
+    db = DB(env)
+    upload_id = await db.insert('uploads', {
+        'farmer_id': user['id'],
+        'farm_id': None,
+        'entity': data.get('context'),
+        'entity_id': None,
+        'file_key': file_key,
+        'file_name': file_name,
+        'file_type': mime.split('/')[0],
+        'file_size': file_size,
+        'mime_type': mime,
+        'url': url,
+    })
+
+    return success_response({
+        'id': upload_id,
+        'file_key': file_key,
+        'url': url,
+        'file_name': file_name,
+        'file_size': file_size,
+        'mime_type': mime,
+    }, message="Upload recorded", status=HTTP.CREATED)
 
 
 # ============================================================
@@ -171,16 +299,31 @@ async def delete_upload(request, env, upload_id: int):
 # SERVE FILE (proxy from R2)
 # ============================================================
 async def serve_file(request, env, file_key: str):
-    """GET /files/* — proxy from R2. Public read for now."""
+    """GET /files/* — proxy from R2. Public read."""
+    from urllib.parse import unquote
+    file_key = unquote(file_key or "").lstrip("/")
+
+    log_event("serve_file_request", {"key": file_key})
+
     try:
         obj = await env.FILES.get(file_key)
         if not obj:
+            log_event("serve_file_not_found", {"key": file_key})
             return error_response("File not found", status=HTTP.NOT_FOUND)
 
-        return Response.new(obj.body, headers=js_headers({
-            'Content-Type': obj.httpMetadata.get('contentType', 'application/octet-stream') if obj.httpMetadata else 'application/octet-stream',
-            'Cache-Control': 'public, max-age=31536000',
+        # Read content as bytes (Pyodide-compatible)
+        content = await obj.arrayBuffer()
+        mime = "application/octet-stream"
+        if obj.httpMetadata and hasattr(obj.httpMetadata, 'get'):
+            mime = obj.httpMetadata.get('contentType') or mime
+        elif obj.httpMetadata and getattr(obj.httpMetadata, 'contentType', None):
+            mime = obj.httpMetadata.contentType
+
+        return Response.new(content, headers=js_headers({
+            'Content-Type': mime,
+            'Cache-Control': 'public, max-age=31536000, immutable',
             'Access-Control-Allow-Origin': '*',
         }))
-    except Exception:
-        return error_response("File fetch failed", status=HTTP.INTERNAL_ERROR)
+    except Exception as e:
+        log_event("serve_file_error", {"key": file_key, "error": str(e)})
+        return error_response(f"File fetch failed: {e}", status=HTTP.INTERNAL_ERROR)

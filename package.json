@@ -1,0 +1,11 @@
+{
+  "name": "marcbantu",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Marcbantu Africa",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mwasi01/marcbantu.git"
+  }
+}
