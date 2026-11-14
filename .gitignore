@@ -96,3 +96,15 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+db/migrations/*.bak.*
+marcbantu-coin/
+marcbantuafrica  ad files/
+marcbantu_africa_existing_*.png
+d_*.png
+m_*.png
+bootstrap-*.sh
+call-*.sh
+commit*.sh
+fix-*.sh
+set-*.sh
+task*.sh
