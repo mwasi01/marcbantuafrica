@@ -16,29 +16,39 @@ from db import DB
 # ============================================================
 # FILE SIZE LIMITS (bytes)
 # ============================================================
-MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB fallback (use /api/uploads/presign for larger)
-PRESIGN_MAX_FILE_SIZE = 500 * 1024 * 1024  # 500 MB — hard cap for direct-to-R2 uploads
-ALLOWED_TYPES = {
-    # Images
+# Telegram-style: any file type is accepted. Whats limiting a chat should
+# not be what we allow, only what the transport can carry.
+#
+# A Worker request body is capped by Cloudflare (~100 MB), so the direct
+# multipart route is capped there and larger files go through the presigned
+# direct-to-R2 path, which never passes through the Worker.
+MAX_FILE_SIZE = 100 * 1024 * 1024        # 100 MB through the Worker
+PRESIGN_MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024   # 5 GB direct to R2
+
+# Types that are safe to render inline in a browser. Everything else is
+# served as a download: an uploaded .html or .svg must never execute on our
+# origin, which is the one thing "send anything" cannot mean.
+SAFE_INLINE_TYPES = {
     'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif',
-    # Documents
-    'application/pdf',
-    'text/csv', 'text/plain',
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    'application/vnd.ms-excel',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'application/vnd.ms-powerpoint',
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    # Audio (voice notes)
     'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/m4a', 'audio/x-m4a',
     'audio/aac', 'audio/wav', 'audio/x-wav',
-    # Video
-    'video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska', 'video/3gpp',
-    'video/ogg', 'video/x-msvideo',
-    # Fallback
-    'application/octet-stream',
+    'video/mp4', 'video/webm', 'video/quicktime', 'video/3gpp', 'video/ogg',
+    'application/pdf',
 }
+
+
+def _acceptable_mime(mime: str) -> bool:
+    """Any non-empty content type is accepted. Kept as a hook for policy."""
+    return bool((mime or '').strip())
+
+
+def _safe_filename(file_key: str) -> str:
+    """A filename safe to put in a Content-Disposition header."""
+    import re
+
+    name = (file_key or "file").rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    return name[:120] or "file"
 
 
 # ============================================================
@@ -71,8 +81,8 @@ async def upload_file(request, env):
         return error_response(f"File too large (max {MAX_FILE_SIZE // 1024 // 1024}MB)",
                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
 
-    if content_type not in ALLOWED_TYPES:
-        return error_response(f"File type not allowed: {content_type}",
+    if not _acceptable_mime(content_type):
+        return error_response("A content type is required",
                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
 
     # Read content
@@ -162,8 +172,8 @@ async def presign_upload(request, env):
             code=ErrorCode.VALIDATION_ERROR,
         )
 
-    if mime not in ALLOWED_TYPES:
-        return error_response(f"File type not allowed: {mime}",
+    if not _acceptable_mime(mime):
+        return error_response("A content type is required",
                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
 
     ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else 'bin'
@@ -323,6 +333,11 @@ async def serve_file(request, env, file_key: str):
             'Content-Type': mime,
             'Cache-Control': 'public, max-age=31536000, immutable',
             'Access-Control-Allow-Origin': '*',
+            # Any file type may be uploaded, but only safe ones render inline.
+            # An uploaded .html or .svg must not execute on our origin.
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': 'inline' if mime in SAFE_INLINE_TYPES
+                else f'attachment; filename="{_safe_filename(file_key)}"',
         }))
     except Exception as e:
         log_event("serve_file_error", {"key": file_key, "error": str(e)})

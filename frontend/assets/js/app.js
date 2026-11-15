@@ -281,6 +281,36 @@
                 }
             }
 
+            // Farm Map: mapping is the newest capability, so add it to every
+            // page's sidebar here rather than editing 23 html files.
+            if (nav && !nav.querySelector('a[href="/map.html"]')) {
+                const mapLink = document.createElement('a');
+                mapLink.href = '/map.html';
+                mapLink.innerHTML = '<i class="fas fa-map-marked-alt"></i> Farm Map';
+                const recordsLink = nav.querySelector('a[href="/records.html"]');
+                if (recordsLink && recordsLink.parentNode === nav) {
+                    nav.insertBefore(mapLink, recordsLink);
+                } else {
+                    nav.appendChild(mapLink);
+                }
+            }
+
+            // Machinery: kept beside the map in every sidebar.
+            if (nav && !nav.querySelector('a[href="/machinery.html"]')) {
+                const machLink = document.createElement('a');
+                machLink.href = '/machinery.html';
+                machLink.innerHTML = '<i class="fas fa-tractor"></i> Machinery';
+                const mapLinkEl = nav.querySelector('a[href="/map.html"]');
+                const recordsLink2 = nav.querySelector('a[href="/records.html"]');
+                if (mapLinkEl && mapLinkEl.parentNode === nav) {
+                    nav.insertBefore(machLink, mapLinkEl.nextSibling);
+                } else if (recordsLink2 && recordsLink2.parentNode === nav) {
+                    nav.insertBefore(machLink, recordsLink2);
+                } else {
+                    nav.appendChild(machLink);
+                }
+            }
+
             // Highlight active nav
             const currentPath = window.location.pathname.split('/').pop() || 'dashboard.html';
             $$('.sidebar-nav a').forEach((link) => {

@@ -295,6 +295,23 @@ const Api = {
     listPlots: (farmId) => api.get(`/api/farms/${farmId}/plots`),
     createPlot: (farmId, data) => api.post(`/api/farms/${farmId}/plots`, data),
     updatePlot: (id, data) => api.put(`/api/plots/${id}`, data),
+    setPlotGeometry: (id, data) => api.put(`/api/plots/${id}/geometry`, data),
+
+    // Offline map packs
+    listMapPacks: (params) => api.get('/api/map/packs', params),
+    packFileUrl: (id) => `${API_BASE}/api/map/packs/${id}/file`,
+
+    // Machinery
+    listMachinery: () => api.get('/api/machinery'),
+    createMachinery: (data) => api.post('/api/machinery', data),
+    getMachinery: (id) => api.get(`/api/machinery/${id}`),
+    logMachineryUsage: (id, data) => api.post(`/api/machinery/${id}/usage`, data),
+    addMachineryService: (id, data) => api.post(`/api/machinery/${id}/service`, data),
+    machineryForHire: () => api.get('/api/machinery/hire'),
+    requestMachinery: (id, data) => api.post(`/api/machinery/${id}/booking`, data),
+    listMachineryBookings: () => api.get('/api/machinery/bookings'),
+    respondMachineryBooking: (id, action) =>
+        api.post(`/api/machinery/bookings/${id}/respond`, { action }),
     deletePlot: (id) => api.del(`/api/plots/${id}`),
 
     // Enterprises

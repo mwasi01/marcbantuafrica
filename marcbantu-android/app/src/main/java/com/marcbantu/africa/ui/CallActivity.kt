@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -20,6 +22,7 @@ import com.marcbantu.africa.data.Api
 import com.marcbantu.africa.data.arr
 import com.marcbantu.africa.data.i
 import com.marcbantu.africa.data.s
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -108,12 +111,17 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
     private var localView: SurfaceViewRenderer? = null
     private var status: TextView? = null
     private var acceptBar: LinearLayout? = null
+    private var avatar: TextView? = null
+    private var timerText: TextView? = null
+    private var timerJob: Job? = null
+    private var timerStartedAt: Long = 0L
 
     private var remoteDescriptionSet = false
     private var answerSent = false
     private var appliedCandidates = 0
     private var ended = false
     private var muted = false
+    private var speakerOn = false
     private var frontCamera = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -152,7 +160,12 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
 
     // ------------------------------------------------------------------ UI
     private fun buildUi() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0E1A14")) }
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF14261E.toInt(), 0xFF07100C.toInt()),
+            )
+        }
 
         remoteView = SurfaceViewRenderer(this).apply {
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -167,25 +180,72 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
         }
         if (wantsVideo) root.addView(localView)
 
-        status = TextView(this).apply {
+        // Avatar, shown for voice calls where there is no remote video.
+        avatar = TextView(this).apply {
+            text = peerName.trim().take(1).uppercase().ifBlank { "?" }
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 46f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF2F5D3A.toInt())
+                setStroke(dp(2), 0xFF5F9E6E.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(124), dp(124), Gravity.CENTER)
+            visibility = if (wantsVideo) View.GONE else View.VISIBLE
+        }
+        root.addView(avatar)
+
+        // Name and duration.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            ).apply { topMargin = dp(16) }
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            ).apply { topMargin = dp(28) }
+        }
+        header.addView(TextView(this).apply {
+            text = peerName
+            setTextColor(Color.WHITE)
+            textSize = 21f
+            gravity = Gravity.CENTER
+        })
+        timerText = TextView(this).apply {
+            text = if (isCaller) "Calling…" else "Incoming call"
+            setTextColor(0xFFB8C7BF.toInt())
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+        header.addView(timerText)
+        root.addView(header)
+
+        // A quiet line for connection hints, below the timer.
+        status = TextView(this).apply {
+            setTextColor(0x99FFFFFF.toInt())
+            textSize = 13f
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = dp(150) }
         }
         root.addView(status)
 
         acceptBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            visibility = if (isCaller) android.view.View.GONE else android.view.View.VISIBLE
+            visibility = if (isCaller) View.GONE else View.VISIBLE
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(120) }
-            addView(callButton("Decline", "#C0392B") { reject() })
-            addView(callButton("Accept", "#1E7D34") { acceptIncoming() })
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = dp(150) }
+            addView(circleButton("\u2715", 0xFFC0392B.toInt(), 68) { reject() })
+            addView(circleButton("\u2713", 0xFF1E7D34.toInt(), 68) { acceptIncoming() })
         }
         root.addView(acceptBar)
 
@@ -193,25 +253,38 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(40) }
-            addView(callButton("Mute", "#2F5D3A") { toggleMute() })
-            if (wantsVideo) addView(callButton("Flip", "#2F5D3A") { switchCamera() })
-            addView(callButton("End", "#C0392B") { hangUp() })
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = dp(48) }
+            addView(circleButton("\uD83C\uDFA4", 0xFF25463A.toInt()) { toggleMute() })
+            addView(circleButton("\uD83D\uDD0A", 0xFF25463A.toInt()) { toggleSpeaker() })
+            if (wantsVideo) addView(circleButton("\u21BA", 0xFF25463A.toInt()) { switchCamera() })
+            addView(circleButton("\u2715", 0xFFC0392B.toInt(), 68) { hangUp() })
         }
         root.addView(controls)
 
         setContentView(root)
-        setStatus(if (isCaller) "Calling $peerName…" else "Incoming ${if (wantsVideo) "video" else "voice"} call from $peerName")
+        setStatus(if (isCaller) "Connecting…" else "Ringing")
     }
 
-    private fun callButton(label: String, color: String, onClick: () -> Unit): Button =
+    /** A round control button; the shape does most of the visual work. */
+    private fun circleButton(icon: String, bgColor: Int, size: Int = 60, onClick: () -> Unit): Button =
         Button(this).apply {
-            text = label
+            text = icon
+            textSize = 21f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor(color))
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+            }
+            stateListAnimator = null
             setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(dp(96), dp(52)).apply { marginStart = dp(8); marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply {
+                marginStart = dp(10)
+                marginEnd = dp(10)
+            }
         }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -220,9 +293,33 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
         runOnUiThread { status?.text = text }
     }
 
+    // -------------------------------------------------------------- timer
+    private fun startTimer() {
+        if (timerJob != null) return
+        timerStartedAt = System.currentTimeMillis()
+        timerJob = lifecycleScope.launch {
+            while (true) {
+                val secs = (System.currentTimeMillis() - timerStartedAt) / 1000
+                timerText?.text = formatDuration(secs)
+                delay(1000)
+            }
+        }
+    }
+
+    private fun formatDuration(seconds: Long): String {
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%02d:%02d", m, s)
+    }
+
     // ------------------------------------------------------------ lifecycle
     private fun begin() {
         if (!initWebRtc()) return
+        // Opening the call screen means the ring has done its job.
+        CallNotifications.clearIncoming(this)
+        CallService.start(this, peerName, wantsVideo)
         lifecycleScope.launch {
             if (isCaller) createCall() else setStatus("Waiting for you to accept")
         }
@@ -449,10 +546,18 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
     override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
     override fun onSignalingChange(state: PeerConnection.SignalingState) {}
     override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+        if (state == PeerConnection.IceConnectionState.CONNECTED) {
+            runOnUiThread {
+                avatar?.visibility = View.GONE
+                startTimer()
+                status?.text = ""
+            }
+            CallNotifications.stopRinging()
+        }
         setStatus(
             when (state) {
-                PeerConnection.IceConnectionState.CONNECTED -> "Connected"
-                PeerConnection.IceConnectionState.DISCONNECTED -> "Connection lost"
+                PeerConnection.IceConnectionState.CONNECTED -> ""
+                PeerConnection.IceConnectionState.DISCONNECTED -> "Reconnecting…"
                 PeerConnection.IceConnectionState.FAILED -> "Call failed"
                 else -> status?.text?.toString() ?: ""
             }
@@ -478,6 +583,16 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
         ActivityLog.d("call", "mute=$muted")
     }
 
+    private fun toggleSpeaker() {
+        speakerOn = !speakerOn
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = speakerOn
+        }
+        setStatus(if (speakerOn) "Speaker on" else "Speaker off")
+    }
+
     private fun switchCamera() {
         (capturer as? CameraVideoCapturer)?.switchCamera(null)
         frontCamera = !frontCamera
@@ -499,6 +614,10 @@ class CallActivity : ComponentActivity(), PeerConnection.Observer {
         if (ended) return
         ended = true
         active = false
+        timerJob?.cancel()
+        timerJob = null
+        CallService.stop(this)
+        CallNotifications.clearIncoming(this)
         capturer?.stopCapture()
         capturer?.dispose()
         videoTrack?.dispose()

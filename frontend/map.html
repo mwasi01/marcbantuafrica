@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Farm Map | Marcbantu Africa</title>
+    <meta name="theme-color" content="#1a3c2e">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="/assets/css/main.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
+    <style>
+        .map-wrap {
+            position: relative;
+            height: calc(100vh - 220px);
+            min-height: 420px;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid #dde5df;
+        }
+        #map { position: absolute; inset: 0; }
+        .map-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .map-toolbar .btn-primary,
+        .map-toolbar .btn-secondary {
+            padding: 9px 14px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+        .map-hud {
+            position: absolute;
+            left: 12px;
+            bottom: 12px;
+            background: rgba(255, 255, 255, 0.96);
+            border: 1px solid #dde5df;
+            border-radius: 12px;
+            padding: 10px 14px;
+            font-size: 13px;
+            line-height: 1.5;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+            max-width: 260px;
+        }
+        .map-hud strong { color: #1a3c2e; font-size: 15px; }
+        .plot-list {
+            max-height: 240px;
+            overflow: auto;
+            margin-bottom: 12px;
+        }
+        .plot-item {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 9px 11px;
+            border-radius: 10px;
+            border: 1px solid #e4eae6;
+            margin-bottom: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .plot-item.active { border-color: #1a3c2e; background: #f2f8f4; }
+        .plot-item small { color: #6b7c72; }
+        .map-grid {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            gap: 16px;
+        }
+        @media (max-width: 900px) {
+            .map-grid { grid-template-columns: 1fr; }
+            .map-wrap { height: 62vh; }
+        }
+        .mode-badge {
+            display: inline-block;
+            padding: 3px 9px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            background: #e8f1ea;
+            color: #1a3c2e;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand"><i class="fas fa-seedling"></i><span>Marcbantu <span>Africa</span></span></div>
+            <nav class="sidebar-nav">
+                <div class="section-label">Main</div>
+                <a href="/dashboard.html"><i class="fas fa-th-large"></i> Dashboard</a>
+                <a href="/map.html" class="active"><i class="fas fa-map-marked-alt"></i> Farm Map</a>
+                <a href="/records.html"><i class="fas fa-book"></i> Farm Records</a>
+                <a href="/planning.html"><i class="fas fa-calendar-alt"></i> Planning</a>
+                <a href="/finance.html"><i class="fas fa-chart-pie"></i> Finance</a>
+                <a href="/decisions.html"><i class="fas fa-lightbulb"></i> Decisions</a>
+                <div class="section-label">Operations</div>
+                <a href="/operations.html"><i class="fas fa-tasks"></i> Operations</a>
+                <a href="/market.html"><i class="fas fa-store"></i> Market & Sales</a>
+                <a href="/weather.html"><i class="fas fa-cloud-sun"></i> Weather</a>
+                <a href="/pest.html"><i class="fas fa-bug"></i> Pest & Disease</a>
+                <div class="section-label">Growth</div>
+                <a href="/feed.html"><i class="fas fa-users"></i> Feed</a>
+                <a href="/bantutube.html"><i class="fas fa-play-circle"></i> BantuTube</a>
+                <a href="/messages.html"><i class="fas fa-comments"></i> Messages</a>
+                <a href="/learning.html"><i class="fas fa-graduation-cap"></i> Learning</a>
+                <a href="/profile.html"><i class="fas fa-user-circle"></i> My Profile</a>
+                <div class="section-label">Account</div>
+                <a href="#" data-action="logout"><i class="fas fa-sign-out-alt"></i> Log Out</a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <div class="topbar">
+                <div style="display:flex;align-items:center;gap:1rem">
+                    <button class="menu-toggle-app"><i class="fas fa-bars"></i></button>
+                    <h1>Farm Map</h1>
+                </div>
+                <span class="mode-badge" id="mode-badge">Viewing</span>
+            </div>
+
+            <div class="map-grid">
+                <div>
+                    <div class="panel">
+                        <label style="display:flex;flex-direction:column;gap:6px">
+                            <span style="font-size:13px;font-weight:600;color:#1a3c2e">Farm</span>
+                            <select id="farm-select"></select>
+                        </label>
+                        <button class="btn-secondary" id="new-plot-btn" style="width:100%;margin-top:10px">
+                            <i class="fas fa-plus"></i> New plot
+                        </button>
+                        <div style="margin-top:14px;font-size:12px;font-weight:700;color:#6b7c72">PLOTS</div>
+                        <div class="plot-list" id="plot-list">
+                            <div class="plot-item"><small>Loading…</small></div>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div style="font-size:12px;font-weight:700;color:#6b7c72;margin-bottom:8px">BOUNDARY</div>
+                        <button class="btn-primary" id="draw-btn" style="width:100%;margin-bottom:8px">
+                            <i class="fas fa-draw-polygon"></i> Draw boundary
+                        </button>
+                        <button class="btn-secondary" id="walk-btn" style="width:100%;margin-bottom:8px">
+                            <i class="fas fa-shoe-prints"></i> Walk the boundary
+                        </button>
+                        <div style="display:flex;gap:8px">
+                            <button class="btn-secondary" id="undo-btn" style="flex:1"><i class="fas fa-undo"></i> Undo</button>
+                            <button class="btn-secondary" id="cancel-btn" style="flex:1"><i class="fas fa-times"></i> Cancel</button>
+                        </div>
+                        <button class="btn-primary" id="save-btn" style="width:100%;margin-top:8px" disabled>
+                            <i class="fas fa-save"></i> Save boundary
+                        </button>
+                        <p style="font-size:12px;color:#6b7c72;margin-top:10px;line-height:1.5">
+                            Area is computed on a sphere, so it matches what the server stores.
+                            Walk mode records a point every few metres — stand still at each corner
+                            for a crisp shape.
+                        </p>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="map-toolbar">
+                        <button class="btn-secondary" id="locate-btn"><i class="fas fa-location-crosshairs"></i> My location</button>
+                        <button class="btn-secondary" id="fit-btn"><i class="fas fa-expand"></i> Fit plots</button>
+                        <button class="btn-secondary" id="offline-btn"><i class="fas fa-download"></i> Offline map</button>
+                        <span id="offline-status" style="font-size:13px;font-weight:600;color:#1a3c2e"></span>
+                        <span id="hint" style="font-size:13px;color:#6b7c72"></span>
+                    </div>
+                    <div class="map-wrap">
+                        <div id="map"></div>
+                        <div class="map-hud" id="hud">
+                            <div>Area <strong id="hud-area">—</strong></div>
+                            <div>Perimeter <span id="hud-perimeter">—</span></div>
+                            <div>Corners <span id="hud-corners">0</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+    <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/geo.js"></script>
+    <script src="/assets/js/map.js"></script>
+    <script type="module" src="/assets/js/offline-map.js"></script>
+</body>
+
+</html>

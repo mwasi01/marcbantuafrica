@@ -78,7 +78,7 @@ fun ActivityLogScreen() {
                     LazyColumn(
                         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                     ) {
-                        items(ActivityLog.entries.reversed()) { line ->
+                        items(ActivityLog.snapshot().asReversed()) { line ->
                             Text(
                                 line,
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),

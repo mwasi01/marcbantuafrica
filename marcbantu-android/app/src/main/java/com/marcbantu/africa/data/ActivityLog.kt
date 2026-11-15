@@ -70,6 +70,16 @@ object ActivityLog {
 
     fun text(): String = entries.joinToString("\n")
 
+    /**
+     * A stable copy for the UI.
+     *
+     * Appends happen on background threads; iterating the live list during
+     * composition threw ConcurrentModificationException. Writers and this
+     * reader share the same monitor, so the copy is always consistent.
+     */
+    @Synchronized
+    fun snapshot(): List<String> = entries.toList()
+
     @Synchronized
     fun clear() {
         entries.clear()

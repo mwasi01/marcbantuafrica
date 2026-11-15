@@ -64,9 +64,11 @@ app/src/main/java/com/marcbantu/africa/
 
 ## Not yet in the app
 - Voice and video calls are **in**, via WebRTC (`CallActivity`), signalling through the
-  existing `/api/calls/*` endpoints and Cloudflare TURN. Known limits: an incoming call
-  only rings while the app is open (10-second poll, no push), and audio stops if the app
-  is backgrounded because there is no foreground service yet.
+  existing `/api/calls/*` endpoints and Cloudflare TURN. A foreground service
+  (`CallService`) keeps audio alive with the screen off, and `CallListenerService` polls
+  for incoming calls so the phone rings even when the app is closed. Remaining gap: that
+  is polling every 12 s, not push, so calls ring with a delay and the listener shows a
+  persistent notification. Firebase Cloud Messaging would remove both.
 - Uploading videos to BantuTube: watching works. Uploading goes through Cloudflare Stream direct upload and is still web-only.
 - Push notifications: the app checks for new messages and notifications every 30 s while open.
   Notifications when the app is closed need Firebase Cloud Messaging (the backend already has `/api/notifications/register-device`).

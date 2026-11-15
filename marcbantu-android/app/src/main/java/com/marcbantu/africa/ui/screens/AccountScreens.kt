@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.DarkMode
@@ -89,6 +90,7 @@ fun MoreScreen() {
     val sections = listOf(
         "Farm management" to listOf(
             MoreItem("My farms", "Farms, size, location", Icons.Default.Agriculture, GreenMid, Route.Farms),
+        MoreItem("Farm map", "Walk and save plot boundaries", Icons.Default.Map, GreenMid, Route.FarmMap),
             MoreItem("Records", "Daily farm activity log", Icons.Default.EditNote, GreenMid, Route.Records),
             MoreItem("Money", "Income, expenses, profit", Icons.Default.AccountBalanceWallet, Success, Route.Finance),
             MoreItem("Tasks", "Plan and track farm work", Icons.Default.TaskAlt, Info, Route.Tasks),

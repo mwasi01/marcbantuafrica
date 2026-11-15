@@ -251,16 +251,16 @@ fun ChatScreen(route: Route.Chat) {
         route.name,
         subtitle = if (Api.online) "Farmer · Marcbantu" else "Offline",
         actions = {
-            IconButton(onClick = {
+            CallAction(Icons.Default.Call, "Voice call") {
                 val id = route.otherId.toIntOrNull() ?: 0
                 if (id <= 0) toast(ctx, "Cannot call this contact")
                 else CallActivity.launch(ctx, -1, id, route.name, true, false)
-            }) { Icon(Icons.Default.Call, "Voice call") }
-            IconButton(onClick = {
+            }
+            CallAction(Icons.Default.Videocam, "Video call") {
                 val id = route.otherId.toIntOrNull() ?: 0
                 if (id <= 0) toast(ctx, "Cannot call this contact")
                 else CallActivity.launch(ctx, -1, id, route.name, true, true)
-            }) { Icon(Icons.Default.Videocam, "Video call") }
+            }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
@@ -361,6 +361,29 @@ fun ChatScreen(route: Route.Chat) {
     }
 }
 
+/** Human-readable size for an attachment, e.g. " · 12.4 MB". */
+private fun sizeLabel(att: JSONObject?): String {
+    val size = att?.optLong("size", 0L) ?: 0L
+    if (size <= 0L) return ""
+    val mb = size / (1024.0 * 1024.0)
+    return if (mb >= 1.0) " · ${String.format("%.1f", mb)} MB"
+    else " · ${(size / 1024L).coerceAtLeast(1L)} KB"
+}
+
+@Composable
+private fun CallAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {    Box(
+        Modifier
+            .padding(end = 6.dp)
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(GreenDeep)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
 @Composable
 private fun Bubble(m: JSONObject, openedUrl: String? = null, onOpenViewOnce: () -> Unit = {}) {
     val ctx = LocalContext.current
@@ -414,7 +437,7 @@ private fun Bubble(m: JSONObject, openedUrl: String? = null, onOpenViewOnce: () 
                         .padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Description, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(att.s("name", default = "Attachment"), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        Text(att.s("name", default = "Attachment") + sizeLabel(att), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 val body = m.s("body")

@@ -58,9 +58,11 @@ object Badges {
 @Composable
 fun AppRoot() {
     val nav = remember { Navigator() }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(Unit) {
         Api.onUnauthorized = {
+            CallListenerService.stop(appCtx)
             Session.signOut(); FarmStore.clear(); Api.clearCache()
         }
     }
@@ -79,29 +81,11 @@ fun AppRoot() {
         }
     }
 
-    // Incoming calls: the caller creates a ringing call server-side; this
-    // poll opens the call screen once. CallActivity.active prevents a second
-    // launch while a call is already on screen.
-    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    // Incoming calls are watched by a foreground service, so a call still
+    // rings when the app is backgrounded or closed. The service raises a
+    // full-screen notification and the ringtone; tapping it opens CallActivity.
     LaunchedEffect(Session.token) {
-        while (true) {
-            if (!CallActivity.active) {
-                val res = Api.get("/api/calls/incoming", cache = false)
-                val call = res.obj?.obj("call")
-                if (call != null && call.s("status") == "ringing" && call.i("id") > 0) {
-                    ActivityLog.d("call", "incoming call ${call.i("id")} from ${call.i("caller_id")}")
-                    CallActivity.launch(
-                        appCtx,
-                        call.i("id"),
-                        call.i("caller_id"),
-                        call.s("caller_name", default = "Farmer"),
-                        false,
-                        call.s("call_type") == "video",
-                    )
-                }
-            }
-            delay(10_000)
-        }
+        CallListenerService.start(appCtx)
     }
 
     CompositionLocalProvider(LocalNav provides nav) {
@@ -135,6 +119,7 @@ private fun Screen(route: Route) {
         is Route.Post -> PostScreen(route.id)
         Route.NewPost -> NewPostScreen()
         Route.Farms -> FarmsScreen()
+        Route.FarmMap -> MapScreen()
         Route.Records -> RecordsScreen()
         Route.Finance -> FinanceScreen()
         Route.Weather -> WeatherScreen()

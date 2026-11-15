@@ -64,5 +64,6 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
     implementation(libs.webrtc)
+    implementation(libs.maplibre)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -426,11 +426,27 @@ def run_sql(sql: str, remote: bool, dry_run: bool = False) -> tuple[bool, str]:
             cwd=str(PROJECT_ROOT),
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=300,
         )
     except subprocess.TimeoutExpired:
-        _cleanup(tmp_path)
-        return False, "timeout after 180s"
+        # Remote D1 occasionally stalls on the first call of a session. One
+        # retry with a longer window costs little and avoids a hard stop.
+        warn("First attempt timed out after 300s; retrying once…")
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(PROJECT_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=420,
+            )
+        except subprocess.TimeoutExpired:
+            _cleanup(tmp_path)
+            manual = " ".join(cmd)
+            return False, (
+                "timeout after 300s (and 420s on retry).\n"
+                f"Run it yourself:\n  {manual}"
+            )
     except FileNotFoundError:
         _cleanup(tmp_path)
         return False, "npx not found — install Node.js"

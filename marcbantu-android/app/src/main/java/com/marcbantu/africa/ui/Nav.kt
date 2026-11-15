@@ -18,6 +18,7 @@ sealed interface Route {
     data class Post(val id: String) : Route
     data object NewPost : Route
     data object Farms : Route
+    data object FarmMap : Route
     data object Records : Route
     data object Finance : Route
     data object Weather : Route

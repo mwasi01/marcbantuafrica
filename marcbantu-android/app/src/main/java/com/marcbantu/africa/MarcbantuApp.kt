@@ -14,6 +14,16 @@ class MarcbantuApp : Application(), ImageLoaderFactory {
         super.onCreate()
         ActivityLog.init(this)
         ActivityLog.installCrashHandler()
+        // MapLibre requires this before any MapView is constructed, otherwise
+        // creating the view throws MapLibreConfigurationException.
+        runCatching {
+            org.maplibre.android.MapLibre.getInstance(
+                this,
+                null,
+                org.maplibre.android.WellKnownTileServer.MapLibre,
+            )
+        }
+        com.marcbantu.africa.ui.CallNotifications.createChannels(this)
         Session.init(this)
         Api.init(this)
         ActivityLog.d("app", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID}) sdk=${android.os.Build.VERSION.SDK_INT}")
