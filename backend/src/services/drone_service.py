@@ -65,7 +65,7 @@ def gsd_from_altitude(altitude_m: float, sensor_width_mm: float = 13.2,
         alt = float(altitude_m)
         if alt <= 0:
             return 0.0
-        gsd_m = (alt * (sensor_width_mm / 1000.0)) / (focal_mm * image_width_px)
+        gsd_m = (alt * sensor_width_mm) / (focal_mm * image_width_px)
         return round(gsd_m * 100.0, 2)
     except (TypeError, ValueError, ZeroDivisionError):
         return 0.0

@@ -295,14 +295,33 @@
                 }
             }
 
+            // Drone missions: keep aerial imagery and flight records beside the map.
+            if (nav && !nav.querySelector('a[href="/drone.html"]')) {
+                const droneLink = document.createElement('a');
+                droneLink.href = '/drone.html';
+                droneLink.innerHTML = '<i class="fas fa-helicopter"></i> Drone missions';
+                const mapLinkEl = nav.querySelector('a[href="/map.html"]');
+                const recordsLink = nav.querySelector('a[href="/records.html"]');
+                if (mapLinkEl && mapLinkEl.parentNode === nav) {
+                    nav.insertBefore(droneLink, mapLinkEl.nextSibling);
+                } else if (recordsLink && recordsLink.parentNode === nav) {
+                    nav.insertBefore(droneLink, recordsLink);
+                } else {
+                    nav.appendChild(droneLink);
+                }
+            }
+
             // Machinery: kept beside the map in every sidebar.
             if (nav && !nav.querySelector('a[href="/machinery.html"]')) {
                 const machLink = document.createElement('a');
                 machLink.href = '/machinery.html';
                 machLink.innerHTML = '<i class="fas fa-tractor"></i> Machinery';
                 const mapLinkEl = nav.querySelector('a[href="/map.html"]');
+                const droneLinkEl = nav.querySelector('a[href="/drone.html"]');
                 const recordsLink2 = nav.querySelector('a[href="/records.html"]');
-                if (mapLinkEl && mapLinkEl.parentNode === nav) {
+                if (droneLinkEl && droneLinkEl.parentNode === nav) {
+                    nav.insertBefore(machLink, droneLinkEl.nextSibling);
+                } else if (mapLinkEl && mapLinkEl.parentNode === nav) {
                     nav.insertBefore(machLink, mapLinkEl.nextSibling);
                 } else if (recordsLink2 && recordsLink2.parentNode === nav) {
                     nav.insertBefore(machLink, recordsLink2);
@@ -315,7 +334,10 @@
             const currentPath = window.location.pathname.split('/').pop() || 'dashboard.html';
             $$('.sidebar-nav a').forEach((link) => {
                 const href = link.getAttribute('href');
-                if (href === currentPath || (href && currentPath.startsWith(href.replace('.html', '')))) {
+                const linkPath = href && href.charAt(0) !== '#'
+                    ? href.split('?')[0].split('/').pop()
+                    : '';
+                if (linkPath === currentPath) {
                     link.classList.add('active');
                 } else {
                     link.classList.remove('active');

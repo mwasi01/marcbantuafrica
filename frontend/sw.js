@@ -2,14 +2,15 @@
  * Marcbantu Africa — Service Worker (v4).
  * At /sw.js so scope covers whole origin.
  */
-const CACHE_NAME     = 'marcbantu-v10';
-const API_CACHE_NAME = 'marcbantu-api-v10';
+const CACHE_NAME     = 'marcbantu-v11';
+const API_CACHE_NAME = 'marcbantu-api-v11';
 
 const STATIC_ASSETS = [
     '/', '/index.html', '/about.html', '/contact.html', '/partners.html',
     '/privacy.html', '/terms.html', '/404.html',
     '/login.html', '/register.html',
-    '/dashboard.html', '/records.html', '/planning.html', '/finance.html',
+    '/dashboard.html', '/map.html', '/drone.html', '/machinery.html',
+    '/records.html', '/planning.html', '/finance.html',
     '/decisions.html', '/operations.html', '/market.html', '/weather.html',
     '/pest.html', '/learning.html', '/profile.html',
     '/manifest.json',
@@ -17,7 +18,9 @@ const STATIC_ASSETS = [
     '/assets/js/api.js', '/assets/js/app.js', '/assets/js/auth.js',
     '/assets/js/register-sw.js', '/assets/js/offline.js',
     '/assets/js/notifications.js', '/assets/js/farms.js',
-    '/assets/js/dashboard.js', '/assets/js/records.js',
+    '/assets/js/dashboard.js', '/assets/js/map.js', '/assets/js/geo.js',
+    '/assets/js/offline-map.js', '/assets/js/drone.js',
+    '/assets/js/machinery.js', '/assets/js/records.js',
     '/assets/js/planning.js', '/assets/js/finance.js',
     '/assets/js/decisions.js', '/assets/js/operations.js',
     '/assets/js/market.js', '/assets/js/weather.js',

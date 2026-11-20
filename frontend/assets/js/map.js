@@ -6,9 +6,9 @@
  * recomputes the same numbers with the Python engine, so a mismatch would
  * show up as the area changing slightly on save.
  *
- * Tile source: OpenStreetMap raster by default. For production volume this
- * should point at self-hosted tiles or a PMTiles pack - set
- * window.MARC_MAP_TILES before this script loads to override.
+ * Street tiles default to OpenStreetMap. The satellite option uses NASA
+ * GIBS MODIS Terra imagery; it is a delayed, regional overview, not live
+ * parcel-resolution data.
  */
 (function () {
     'use strict';
@@ -50,9 +50,36 @@
 
     function emptyFC() { return { type: 'FeatureCollection', features: [] }; }
 
+    function satelliteDate() {
+        // GIBS daily imagery can lag acquisition by a few days.
+        return new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+
+    function satelliteProvider() {
+        const date = satelliteDate();
+        if (window.MARC_SATELLITE_TILES) {
+            return {
+                tiles: window.MARC_SATELLITE_TILES.replace('{date}', date),
+                attribution: window.MARC_SATELLITE_ATTRIBUTION || 'Configured satellite imagery provider',
+                label: window.MARC_SATELLITE_LABEL || 'Configured provider; resolution varies',
+                date: window.MARC_SATELLITE_DATE ||
+                    (window.MARC_SATELLITE_TILES.indexOf('{date}') >= 0 ? date : 'provider supplied'),
+            };
+        }
+        return {
+            tiles: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/' +
+                'MODIS_Terra_CorrectedReflectance_TrueColor/default/' + date +
+                '/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg',
+            attribution: 'NASA EOSDIS Worldview / GIBS · MODIS Terra',
+            label: 'daily NASA Terra MODIS composite (~250 m)',
+            date: date,
+        };
+    }
+
     // ------------------------------------------------------------- map setup
     function tileStyle() {
         const template = window.MARC_MAP_TILES || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        const satellite = satelliteProvider();
         return {
             version: 8,
             sources: {
@@ -63,9 +90,39 @@
                     maxzoom: 19,
                     attribution: 'OpenStreetMap contributors',
                 },
+                satellite: {
+                    type: 'raster',
+                    tiles: [satellite.tiles],
+                    tileSize: 256,
+                    maxzoom: Number(window.MARC_SATELLITE_MAX_ZOOM) ||
+                        (window.MARC_SATELLITE_TILES ? 19 : 9),
+                    attribution: satellite.attribution,
+                },
             },
-            layers: [{ id: 'base', type: 'raster', source: 'base' }],
+            layers: [
+                { id: 'base', type: 'raster', source: 'base' },
+                {
+                    id: 'satellite-base',
+                    type: 'raster',
+                    source: 'satellite',
+                    layout: { visibility: 'none' },
+                },
+            ],
         };
+    }
+
+    function setBaseLayer(layer) {
+        if (!map || !map.getLayer('base') || !map.getLayer('satellite-base')) {
+            setHint('Satellite imagery is unavailable while an offline map style is active');
+            $('#base-layer-select').value = 'street';
+            return;
+        }
+        const satellite = layer === 'satellite';
+        map.setLayoutProperty('base', 'visibility', satellite ? 'none' : 'visible');
+        map.setLayoutProperty('satellite-base', 'visibility', satellite ? 'visible' : 'none');
+        setHint(satellite
+            ? 'NASA Terra MODIS daily imagery; about 250 m resolution and not live'
+            : '');
     }
 
     function initMap() {
@@ -401,6 +458,10 @@
         $('#new-plot-btn').addEventListener('click', createPlot);
         $('#locate-btn').addEventListener('click', locate);
         $('#fit-btn').addEventListener('click', fitPlots);
+        $('#base-layer-select').addEventListener('change', (e) => setBaseLayer(e.target.value));
+        const satellite = satelliteProvider();
+        $('#satellite-date').textContent = satellite.date;
+        $('#satellite-description').textContent = satellite.label;
 
         loadFarms().catch(() => setHint('Could not load farms'));
     }

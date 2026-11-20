@@ -38,6 +38,7 @@ from routes import (
     coin,
     calls,
     bantutube,
+    drone,
 )
 
 
@@ -84,6 +85,11 @@ ROUTES = [
     ("GET",    r"^/api/map/packs$", map_packs.list_packs),
     ("GET",    r"^/api/map/packs/(\d+)$", map_packs.get_pack),
     ("GET",    r"^/api/map/packs/(\d+)/file$", map_packs.pack_file),
+    # ---------------- DRONE MISSIONS ----------------
+    ("GET",    r"^/api/drone/missions$", drone.list_missions),
+    ("POST",   r"^/api/drone/missions$", drone.create_mission),
+    ("GET",    r"^/api/drone/missions/(\d+)$", drone.get_mission),
+    ("POST",   r"^/api/drone/missions/(\d+)/assets$", drone.add_asset),
     # ---------------- MACHINERY ----------------
     ("GET",    r"^/api/machinery$", machinery.list_machinery),
     ("POST",   r"^/api/machinery$", machinery.create_machinery),

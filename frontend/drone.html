@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drone missions | Marcbantu Africa</title>
+    <meta name="theme-color" content="#1a3c2e">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/assets/css/main.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
+    <style>
+        .mission-form {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+        .mission-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+        .mission-form input, .mission-form select, .mission-form textarea {
+            width: 100%; padding: 10px 12px; border: 1px solid #d5ded8; border-radius: 9px;
+            font: inherit; background: #fff;
+        }
+        .mission-form .wide { grid-column: 1 / -1; }
+        .mission-card {
+            border: 1px solid #e0e7e2; border-radius: 14px; padding: 16px; background: #fff;
+            margin-bottom: 12px;
+        }
+        .mission-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+        .mission-head h3 { margin: 0 0 5px; color: #1a3c2e; }
+        .mission-meta { color: #6b7c72; font-size: 13px; line-height: 1.6; }
+        .mission-status { border-radius: 20px; padding: 4px 10px; background: #eef2f0; font-size: 12px; font-weight: 700; }
+        .mission-status.ready { color: #1a3c2e; background: #e8f5e9; }
+        .mission-assets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+        .mission-assets a { font-size: 13px; }
+        .mission-note { padding: 11px 13px; border-radius: 10px; background: #f5f7f4; color: #53665b; font-size: 13px; line-height: 1.5; }
+        .mission-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+        @media (max-width: 700px) {
+            .mission-form { grid-template-columns: 1fr; }
+            .mission-form .wide { grid-column: auto; }
+            .mission-head { flex-direction: column; }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand"><i class="fas fa-seedling"></i><span>Marcbantu <span>Africa</span></span></div>
+            <nav class="sidebar-nav">
+                <div class="section-label">Main</div>
+                <a href="/dashboard.html"><i class="fas fa-th-large"></i> Dashboard</a>
+                <a href="/map.html"><i class="fas fa-map-marked-alt"></i> Farm Map</a>
+                <a href="/machinery.html"><i class="fas fa-tractor"></i> Machinery</a>
+                <a href="/records.html"><i class="fas fa-book"></i> Farm Records</a>
+                <a href="/planning.html"><i class="fas fa-calendar-alt"></i> Planning</a>
+                <a href="/finance.html"><i class="fas fa-chart-pie"></i> Finance</a>
+                <a href="/decisions.html"><i class="fas fa-lightbulb"></i> Decisions</a>
+                <div class="section-label">Operations</div>
+                <a href="/operations.html"><i class="fas fa-tasks"></i> Operations</a>
+                <a href="/market.html"><i class="fas fa-store"></i> Market &amp; Sales</a>
+                <a href="/weather.html"><i class="fas fa-cloud-sun"></i> Weather</a>
+                <a href="/pest.html"><i class="fas fa-bug"></i> Pest &amp; Disease</a>
+                <div class="section-label">Growth</div>
+                <a href="/feed.html"><i class="fas fa-users"></i> Feed</a>
+                <a href="/bantutube.html"><i class="fas fa-play-circle"></i> BantuTube</a>
+                <a href="/messages.html"><i class="fas fa-comments"></i> Messages</a>
+                <a href="/learning.html"><i class="fas fa-graduation-cap"></i> Learning</a>
+                <a href="/profile.html"><i class="fas fa-user-circle"></i> My Profile</a>
+                <div class="section-label">Account</div>
+                <a href="#" data-action="logout"><i class="fas fa-sign-out-alt"></i> Log Out</a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <div class="topbar">
+                <div style="display:flex;align-items:center;gap:1rem">
+                    <button class="menu-toggle-app"><i class="fas fa-bars"></i></button>
+                    <h1>Drone missions</h1>
+                </div>
+                <a class="btn-secondary" href="/map.html"><i class="fas fa-map"></i> Farm map</a>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head"><h3><i class="fas fa-helicopter"></i> Create a mission</h3></div>
+                <p class="mission-note">
+                    Record a flight and upload its photos here. A mission becomes ready after 12 photos.
+                    Photogrammetry and crop-health processing are not connected yet, so this page will not claim
+                    that uploaded images have been analyzed.
+                </p>
+                <form id="mission-form" class="mission-form" style="margin-top:14px">
+                    <label>Farm
+                        <select id="mission-farm" name="farm_id" required></select>
+                    </label>
+                    <label>Plot
+                        <select id="mission-plot" name="plot_id"></select>
+                    </label>
+                    <label>Mission name
+                        <input name="name" maxlength="120" placeholder="e.g. North field survey" required>
+                    </label>
+                    <label>Flight date
+                        <input name="flown_at" type="date">
+                    </label>
+                    <label>Area (hectares)
+                        <input name="area_ha" type="number" min="0.01" step="0.01" placeholder="Optional">
+                    </label>
+                    <label>Altitude (metres)
+                        <input name="altitude_m" type="number" min="1" step="1" placeholder="Optional">
+                    </label>
+                    <label>Image overlap (%)
+                        <input name="overlap_pct" type="number" min="0" max="100" step="1" placeholder="Recommended 70%+">
+                    </label>
+                    <label>Flight photos
+                        <input name="photos" type="file" accept="image/*" multiple>
+                    </label>
+                    <label class="wide">Notes
+                        <textarea name="notes" rows="2" maxlength="2000" placeholder="Crop, camera, or flight notes"></textarea>
+                    </label>
+                    <div class="wide">
+                        <button class="btn-primary" id="create-mission-btn" type="submit">
+                            <i class="fas fa-cloud-upload-alt"></i> Create mission &amp; upload photos
+                        </button>
+                        <span id="mission-form-status" class="mission-meta" role="status" aria-live="polite"></span>
+                    </div>
+                </form>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head"><h3><i class="fas fa-list"></i> My missions</h3></div>
+                <div id="mission-list" aria-live="polite">
+                    <div class="mission-note">Loading missions…</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/drone.js"></script>
+</body>
+
+</html>

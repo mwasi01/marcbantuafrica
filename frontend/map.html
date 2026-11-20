@@ -34,6 +34,14 @@
             border-radius: 10px;
             font-size: 14px;
         }
+        .map-toolbar select {
+            min-height: 38px;
+            border: 1px solid #d5ded8;
+            border-radius: 10px;
+            background: #fff;
+            color: #1a3c2e;
+            padding: 7px 10px;
+        }
         .map-hud {
             position: absolute;
             left: 12px;
@@ -122,7 +130,10 @@
                     <button class="menu-toggle-app"><i class="fas fa-bars"></i></button>
                     <h1>Farm Map</h1>
                 </div>
-                <span class="mode-badge" id="mode-badge">Viewing</span>
+                <div style="display:flex;align-items:center;gap:10px">
+                    <a class="btn-secondary" href="/drone.html"><i class="fas fa-helicopter"></i> Drone missions</a>
+                    <span class="mode-badge" id="mode-badge">Viewing</span>
+                </div>
             </div>
 
             <div class="map-grid">
@@ -166,6 +177,10 @@
 
                 <div>
                     <div class="map-toolbar">
+                        <select id="base-layer-select" aria-label="Map imagery">
+                            <option value="street">Street map</option>
+                            <option value="satellite">Satellite imagery</option>
+                        </select>
                         <button class="btn-secondary" id="locate-btn"><i class="fas fa-location-crosshairs"></i> My location</button>
                         <button class="btn-secondary" id="fit-btn"><i class="fas fa-expand"></i> Fit plots</button>
                         <button class="btn-secondary" id="offline-btn"><i class="fas fa-download"></i> Offline map</button>
@@ -174,6 +189,10 @@
                     </div>
                     <div class="map-wrap">
                         <div id="map"></div>
+                        <div style="position:absolute;right:12px;bottom:12px;background:rgba(255,255,255,.94);border:1px solid #dde5df;border-radius:10px;padding:8px 10px;max-width:290px;font-size:11px;line-height:1.45;color:#52675b;pointer-events:none">
+                            Satellite: <span id="satellite-description">daily NASA Terra MODIS composite (~250 m)</span>;
+                            imagery date <span id="satellite-date">—</span>. Timing and resolution vary by source; not a live control feed.
+                        </div>
                         <div class="map-hud" id="hud">
                             <div>Area <strong id="hud-area">—</strong></div>
                             <div>Perimeter <span id="hud-perimeter">—</span></div>

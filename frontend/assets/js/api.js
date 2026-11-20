@@ -301,6 +301,12 @@ const Api = {
     listMapPacks: (params) => api.get('/api/map/packs', params),
     packFileUrl: (id) => `${API_BASE}/api/map/packs/${id}/file`,
 
+    // Drone missions
+    listDroneMissions: (params) => api.get('/api/drone/missions', params),
+    createDroneMission: (data) => api.post('/api/drone/missions', data),
+    getDroneMission: (id) => api.get(`/api/drone/missions/${id}`),
+    addDroneMissionAsset: (id, data) => api.post(`/api/drone/missions/${id}/assets`, data),
+
     // Machinery
     listMachinery: () => api.get('/api/machinery'),
     createMachinery: (data) => api.post('/api/machinery', data),

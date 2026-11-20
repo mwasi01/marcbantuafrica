@@ -13,6 +13,7 @@
 
     const $ = (sel) => document.querySelector(sel);
     let machines = [];
+    let farms = [];
     let bookings = { incoming: [], outgoing: [] };
     let recorder = null;   // { watchId, points[], startedAt }
 
@@ -73,6 +74,155 @@
     async function loadMachines() {
         machines = (await call(window.Api.listMachinery())) || [];
         renderMachines();
+        renderMachineOptions();
+    }
+
+    // ------------------------------------------------------- field job plans
+    function addOption(select, value, label) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        select.appendChild(option);
+    }
+
+    function renderMachineOptions() {
+        const select = $('#job-machine');
+        if (!select) return;
+        const previous = select.value;
+        select.replaceChildren();
+        if (!machines.length) {
+            addOption(select, '', 'Add a machine first');
+            select.disabled = true;
+            $('#save-job-plan').disabled = true;
+            return;
+        }
+        select.disabled = false;
+        machines.forEach((machine) => addOption(select, machine.id, machine.name));
+        if (machines.some((machine) => String(machine.id) === previous)) select.value = previous;
+        $('#save-job-plan').disabled = !farms.length;
+        setPlanWidth();
+    }
+
+    function renderFarmOptions() {
+        const select = $('#job-farm');
+        select.replaceChildren();
+        if (!farms.length) {
+            addOption(select, '', 'Create a farm first');
+            select.disabled = true;
+            $('#save-job-plan').disabled = true;
+            return;
+        }
+        select.disabled = false;
+        farms.forEach((farm) => addOption(select, farm.id, farm.name));
+        $('#save-job-plan').disabled = !machines.length;
+    }
+
+    async function loadJobPlots() {
+        const select = $('#job-plot');
+        select.replaceChildren();
+        addOption(select, '', 'No plot selected');
+        const farmId = Number($('#job-farm').value);
+        if (!farmId) return;
+        const plots = (await call(Api.listPlots(farmId))) || [];
+        plots.forEach((plot) => addOption(select, plot.id, plot.name));
+    }
+
+    function setPlanWidth() {
+        const machine = machines.find((item) => String(item.id) === $('#job-machine').value);
+        const width = $('#job-width');
+        if (machine && machine.implement_width_m && !width.value) {
+            width.value = machine.implement_width_m;
+        }
+    }
+
+    async function loadJobPlanner() {
+        farms = (await call(Api.listFarms())) || [];
+        renderFarmOptions();
+        renderMachineOptions();
+        await loadJobPlots();
+    }
+
+    function downloadPlan(plan) {
+        const blob = new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `marcbantu-field-plan-${plan.id || Date.now()}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function saveJobPlan(event) {
+        event.preventDefault();
+        const form = $('#job-plan-form');
+        if (!form.reportValidity()) return;
+
+        const values = new FormData(form);
+        const machine = machines.find((item) => String(item.id) === values.get('machine_id'));
+        const farm = farms.find((item) => String(item.id) === values.get('farm_id'));
+        if (!machine || !farm) {
+            $('#job-plan-status').textContent = 'Select an existing machine and farm.';
+            return;
+        }
+        const plot = (await call(Api.listPlots(farm.id)) || [])
+            .find((item) => String(item.id) === values.get('plot_id'));
+        const operation = values.get('work_type');
+        const plan = {
+            schema: 'marcbantu-field-work-plan-v1',
+            created_at: new Date().toISOString(),
+            machine: {
+                id: machine.id,
+                name: machine.name,
+                make: machine.make || null,
+                model: machine.model || null,
+                implement_width_m: Number(values.get('implement_width_m')) || null,
+            },
+            farm: { id: farm.id, name: farm.name },
+            plot: plot ? { id: plot.id, name: plot.name } : null,
+            operation,
+            scheduled_for: values.get('scheduled_for') || null,
+            target_hectares: Number(values.get('hectares')),
+            settings: {
+                depth_cm: values.get('depth_cm') ? Number(values.get('depth_cm')) : null,
+                rate_kg_ha: values.get('rate_kg_ha') ? Number(values.get('rate_kg_ha')) : null,
+            },
+            operator_confirmation_required: true,
+            machine_control_file: false,
+            notice: 'Planning document only. Not transmitted to or executable by tractor software.',
+        };
+        const description = [
+            `Operator-reviewed tractor work plan for ${machine.name}.`,
+            `Plot: ${plot ? plot.name : 'not selected'}.`,
+            `Operation: ${operation}; target: ${plan.target_hectares} ha.`,
+            `Width: ${plan.machine.implement_width_m || 'not set'} m; depth: ${plan.settings.depth_cm ?? 'not set'} cm.`,
+            `Rate: ${plan.settings.rate_kg_ha ?? 'not set'} kg/ha.`,
+            `Plan reference: ${plan.schema}; saved ${plan.created_at}.`,
+            'This task is not a tractor control program; the operator must confirm the work on the machine.',
+        ].join('\n');
+
+        const button = $('#save-job-plan');
+        const status = $('#job-plan-status');
+        button.disabled = true;
+        status.style.color = '';
+        status.textContent = 'Saving field task…';
+        try {
+            const task = await call(Api.createTask({
+                farm_id: farm.id,
+                plot_id: plot ? plot.id : null,
+                title: `${operation.charAt(0).toUpperCase()}${operation.slice(1)} · ${machine.name}`,
+                description,
+                due_date: plan.scheduled_for,
+                priority: 'medium',
+            }));
+            plan.id = task.id;
+            downloadPlan(plan);
+            status.textContent = `Saved as farm task #${task.id}; downloaded a review copy. Nothing was sent to the tractor.`;
+        } catch (error) {
+            status.textContent = error.message || 'Could not save this field plan.';
+            status.style.color = '#b42318';
+        } finally {
+            button.disabled = false;
+        }
     }
 
     async function addMachine() {
@@ -324,7 +474,18 @@
 
     function boot() {
         $('#add-btn').addEventListener('click', addMachine);
-        loadMachines().catch(() => {});
+        $('#job-plan-form').addEventListener('submit', saveJobPlan);
+        $('#job-farm').addEventListener('change', () => {
+            loadJobPlots().catch((error) => {
+                $('#job-plan-status').textContent = error.message || 'Could not load plots.';
+            });
+        });
+        $('#job-machine').addEventListener('change', setPlanWidth);
+        loadMachines()
+            .then(loadJobPlanner)
+            .catch((error) => {
+                $('#job-plan-status').textContent = error.message || 'Could not load farm or machine data.';
+            });
         loadHire();
         loadBookings();
     }

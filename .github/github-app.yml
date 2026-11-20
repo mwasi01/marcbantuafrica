@@ -1,0 +1,10 @@
+instructions: |
+  The native Android app is in marcbantu-android and uses the checked-in Gradle
+  wrapper. Use Java 17 or newer and Android SDK 37 for Android builds. The debug
+  APK is written to marcbantu-android/app/build/outputs/apk/debug/app-debug.apk.
+  Do not commit generated build outputs. The current release build uses the
+  debug signing key and is not ready for Google Play publishing.
+
+scripts:
+  - name: Build Android debug APK
+    command: powershell -NoProfile -ExecutionPolicy Bypass -Command "& '.\marcbantu-android\gradlew.bat' -p '.\marcbantu-android' assembleDebug"
