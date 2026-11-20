@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
@@ -90,11 +91,15 @@ fun MoreScreen() {
     val sections = listOf(
         "Farm management" to listOf(
             MoreItem("My farms", "Farms, size, location", Icons.Default.Agriculture, GreenMid, Route.Farms),
-        MoreItem("Farm map", "Walk and save plot boundaries", Icons.Default.Map, GreenMid, Route.FarmMap),
+            MoreItem("Farm map", "Plot boundaries and satellite imagery", Icons.Default.Map, GreenMid, Route.FarmMap),
             MoreItem("Records", "Daily farm activity log", Icons.Default.EditNote, GreenMid, Route.Records),
             MoreItem("Money", "Income, expenses, profit", Icons.Default.AccountBalanceWallet, Success, Route.Finance),
             MoreItem("Tasks", "Plan and track farm work", Icons.Default.TaskAlt, Info, Route.Tasks),
             MoreItem("Decision tools", "Gross margin, break-even, loans", Icons.Default.Calculate, Gold, Route.Decisions),
+        ),
+        "Drone & machinery" to listOf(
+            MoreItem("Drone missions", "Record flights and upload imagery", Icons.Default.Flight, GreenMid, Route.DroneMissions),
+            MoreItem("Tractor work planner", "Create operator-reviewed field plans", Icons.Default.Agriculture, Gold, Route.FieldPlanner),
         ),
         "Advice & learning" to listOf(
             MoreItem("Weather", "Forecast and farm advice", Icons.Default.WbSunny, Gold, Route.Weather),

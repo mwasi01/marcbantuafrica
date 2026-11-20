@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +66,10 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon as GeoPolygon
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Farm Map - native MapLibre screen.
@@ -73,18 +78,43 @@ import org.maplibre.geojson.Polygon as GeoPolygon
  * the farmer stands at each one. That is more accurate than tapping a small
  * screen and keeps the API surface small.
  */
-private const val STYLE_JSON = """
+private fun recentSatelliteDate(): String {
+    val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        add(Calendar.DAY_OF_YEAR, -3)
+    }
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(calendar.time)
+}
+
+private fun mapStyleJson(showSatellite: Boolean, date: String): String = """
 {
   "version": 8,
   "sources": {
-    "osm": {
+    "base": {
       "type": "raster",
       "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       "tileSize": 256,
-      "attribution": "Map data (c) OpenStreetMap contributors"
+      "maxzoom": 19,
+      "attribution": "OpenStreetMap contributors"
+    },
+    "satellite": {
+      "type": "raster",
+      "tiles": ["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/$date/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"],
+      "tileSize": 256,
+      "maxzoom": 9,
+      "attribution": "NASA EOSDIS Worldview / GIBS - MODIS Terra"
     }
   },
-  "layers": [{ "id": "osm", "type": "raster", "source": "osm" }]
+  "layers": [
+    { "id": "base", "type": "raster", "source": "base" },
+    {
+      "id": "satellite-base",
+      "type": "raster",
+      "source": "satellite",
+      "layout": { "visibility": "${if (showSatellite) "visible" else "none"}" }
+    }
+  ]
 }
 """
 
@@ -96,6 +126,8 @@ fun MapScreen() {
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var mapLibre by remember { mutableStateOf<MapLibreMap?>(null) }
+    var satelliteEnabled by remember { mutableStateOf(false) }
+    val satelliteDate = remember { recentSatelliteDate() }
 
     var plots by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var selectedFarmId by remember { mutableStateOf(0) }
@@ -165,6 +197,25 @@ fun MapScreen() {
             s.addLayer(LineLayer("draft-line", "draft").withProperties(lineColor("#B8860B"), lineWidth(3f)))
         }.onFailure { ActivityLog.e("map", "layer setup failed", it) }
         redraw()
+    }
+
+    fun setSatelliteLayer(enabled: Boolean) {
+        val map = mapLibre ?: run {
+            status = "Map is still loading."
+            return
+        }
+        val camera = map.cameraPosition
+        satelliteEnabled = enabled
+        runCatching {
+            map.setStyle(Style.Builder().fromJson(mapStyleJson(enabled, satelliteDate))) { s ->
+                setupLayers(s)
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(camera))
+            }
+        }.onFailure {
+            satelliteEnabled = false
+            status = "Could not change map imagery: ${it.message ?: "map style error"}"
+            ActivityLog.e("map", "imagery style failed", it)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -276,7 +327,7 @@ fun MapScreen() {
                                     CameraUpdateFactory.newLatLngZoom(LatLng(-1.2921, 36.8219), 13.0)
                                 )
                             }
-                            map.setStyle(Style.Builder().fromJson(STYLE_JSON)) { s ->
+                            map.setStyle(Style.Builder().fromJson(mapStyleJson(false, satelliteDate))) { s ->
                                 setupLayers(s)
                                 scope.launch { loadFarms() }
                             }
@@ -287,6 +338,29 @@ fun MapScreen() {
 
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Map imagery", style = MaterialTheme.typography.labelLarge)
+                        FilterChip(
+                            selected = !satelliteEnabled,
+                            onClick = { if (satelliteEnabled) setSatelliteLayer(false) },
+                            label = { Text("Street") },
+                        )
+                        FilterChip(
+                            selected = satelliteEnabled,
+                            onClick = { if (!satelliteEnabled) setSatelliteLayer(true) },
+                            label = { Text("Satellite") },
+                        )
+                    }
+                    Text(
+                        if (satelliteEnabled) {
+                            "NASA Terra MODIS, $satelliteDate · about 250 m resolution; delayed and not live."
+                        } else {
+                            "Street tiles by OpenStreetMap contributors."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Text(status, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

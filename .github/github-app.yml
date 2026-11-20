@@ -7,4 +7,4 @@ instructions: |
 
 scripts:
   - name: Build Android debug APK
-    command: powershell -NoProfile -ExecutionPolicy Bypass -Command "if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }; $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME; & '.\marcbantu-android\gradlew.bat' -p '.\marcbantu-android' assembleDebug"
+    command: powershell -NoProfile -ExecutionPolicy Bypass -Command "if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }; $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME; & '.\marcbantu-android\gradlew.bat' -p '.\marcbantu-android' '-Pkotlin.compiler.execution.strategy=in-process' assembleDebug"

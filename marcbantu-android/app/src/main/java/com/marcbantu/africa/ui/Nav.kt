@@ -19,6 +19,8 @@ sealed interface Route {
     data object NewPost : Route
     data object Farms : Route
     data object FarmMap : Route
+    data object DroneMissions : Route
+    data object FieldPlanner : Route
     data object Records : Route
     data object Finance : Route
     data object Weather : Route

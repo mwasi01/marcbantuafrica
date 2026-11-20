@@ -13,6 +13,9 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 | Messages | Conversations, live chat (refreshes every 4 s), photo and file attachments, read receipts, farmer search |
 | Market | Nearest markets by GPS, all prices with crop search and 7-day trend, sales tracking |
 | Farms | Add farms with a GPS location, choose the active farm |
+| Farm map | Capture plot boundaries and switch between street tiles and NASA Terra MODIS satellite imagery |
+| Drone missions | Record mission details, upload flight photos, and track photo readiness |
+| Tractor work planner | Register tractors, save farm tasks, and export operator-reviewed JSON plans |
 | Records | Log farm activity, filter by type, **works offline** |
 | Money | Income/expense dashboard, 6-month chart, top expenses, M-Pesa reference, **works offline** |
 | Tasks | To do / in progress / overdue / done, one-tap complete |
@@ -27,6 +30,8 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 - **Offline-first**: every screen you have opened is saved on the phone and shown when you lose signal.
   New records, transactions, tasks, sales and scouting reports made while offline are queued and synced automatically when the network returns.
 - Native GPS, camera, photo picker, share sheet and HLS video player.
+- Satellite tiles are a delayed NASA Terra MODIS daily product (~250 m), not live or parcel-resolution imagery. Drone image processing and direct drone/tractor control are not connected.
+- Tractor plans are saved as tasks and can be exported for operator review; they are not machine control files.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 
 ## Build

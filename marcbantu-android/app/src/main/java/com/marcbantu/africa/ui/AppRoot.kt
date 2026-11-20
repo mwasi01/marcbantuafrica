@@ -120,6 +120,8 @@ private fun Screen(route: Route) {
         Route.NewPost -> NewPostScreen()
         Route.Farms -> FarmsScreen()
         Route.FarmMap -> MapScreen()
+        Route.DroneMissions -> DroneMissionsScreen()
+        Route.FieldPlanner -> FieldPlannerScreen()
         Route.Records -> RecordsScreen()
         Route.Finance -> FinanceScreen()
         Route.Weather -> WeatherScreen()

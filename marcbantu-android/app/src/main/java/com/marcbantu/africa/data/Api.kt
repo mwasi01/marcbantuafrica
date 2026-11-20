@@ -222,9 +222,16 @@ object Api {
             val cr = appCtx.contentResolver
             val mime = cr.getType(uri) ?: "application/octet-stream"
             var name = "upload"
-            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) name = c.getString(0) ?: name
+            var declaredSize = -1L
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0) name = c.getString(nameIndex) ?: name
+                    val sizeIndex = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIndex >= 0 && !c.isNull(sizeIndex)) declaredSize = c.getLong(sizeIndex)
+                }
             }
+            if (declaredSize > 25 * 1024 * 1024) return@withContext ApiResult(false, 413, error = "File is larger than 25 MB")
             val bytes = cr.openInputStream(uri)?.use { it.readBytes() }
                 ?: return@withContext ApiResult(false, 0, error = "Could not read file")
             if (bytes.size > 25 * 1024 * 1024) return@withContext ApiResult(false, 413, error = "File is larger than 25 MB")
