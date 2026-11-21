@@ -16,6 +16,8 @@
     let farms = [];
     let bookings = { incoming: [], outgoing: [] };
     let recorder = null;   // { watchId, points[], startedAt }
+    let premiumAgriTech = false;
+    let premiumAccessError = '';
 
     function toastMsg(message, type) {
         if (window.Toast && window.Toast.show) window.Toast.show(message, type || 'info');
@@ -26,6 +28,16 @@
         const res = await promise;
         if (!res || res.ok === false) throw new Error((res && res.error) || 'Request failed');
         return res.data;
+    }
+
+    async function loadPremiumAccess() {
+        const result = await Api.subscription();
+        premiumAccessError = !result || !result.ok
+            ? (result && result.error) || 'Could not verify premium feature access.'
+            : '';
+        premiumAgriTech = !!(result && result.ok &&
+            result.data && result.data.features &&
+            result.data.features.advanced_agritech === true);
     }
 
     const BADGE = {
@@ -59,30 +71,36 @@
         const simulator = document.createElement('div');
         simulator.className = 'mission-note';
         simulator.style.cssText = 'margin-top:10px;padding:10px;border-radius:8px;background:#f5f7f4;color:#53665b;font-size:13px';
-        simulator.textContent = 'Simulator only: no tractor or OEM controller is connected; real command transmission is disabled.';
-        const commandRow = document.createElement('div');
-        commandRow.className = 'row-actions';
-        const select = document.createElement('select');
-        select.setAttribute('aria-label', 'Simulation-only tractor command');
-        [['start', 'Start'], ['pause', 'Pause'], ['stop', 'Stop'], ['emergency_stop', 'Emergency stop']]
-            .forEach(([value, label]) => {
-                const option = document.createElement('option');
-                option.value = value;
-                option.textContent = label;
-                select.appendChild(option);
-            });
-        const simulate = document.createElement('button');
-        simulate.type = 'button';
-        simulate.className = 'btn-secondary';
-        simulate.textContent = 'Simulate command';
-        simulate.onclick = () => simulateMachineCommand(m, select.value, simulator);
-        const audit = document.createElement('button');
-        audit.type = 'button';
-        audit.className = 'btn-secondary';
-        audit.textContent = 'Read audit';
-        audit.onclick = () => showMachineAudit(m, simulator);
-        commandRow.append(select, simulate, audit);
-        el.append(simulator, commandRow);
+        if (premiumAgriTech) {
+            simulator.textContent = 'Premium internal simulator. Commands update simulated machine state only; no tractor or OEM controller is connected.';
+            const commandRow = document.createElement('div');
+            commandRow.className = 'row-actions';
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', 'Internal tractor simulator command');
+            [['start', 'Start'], ['pause', 'Pause'], ['stop', 'Stop'], ['emergency_stop', 'Emergency stop']]
+                .forEach(([value, label]) => {
+                    const option = document.createElement('option');
+                    option.value = value;
+                    option.textContent = label;
+                    select.appendChild(option);
+                });
+            const simulate = document.createElement('button');
+            simulate.type = 'button';
+            simulate.className = 'btn-secondary';
+            simulate.textContent = 'Run in simulator';
+            simulate.onclick = () => simulateMachineCommand(m, select.value, simulator);
+            const audit = document.createElement('button');
+            audit.type = 'button';
+            audit.className = 'btn-secondary';
+            audit.textContent = 'Read simulator audit';
+            audit.onclick = () => showMachineAudit(m, simulator);
+            commandRow.append(select, simulate, audit);
+            el.append(simulator, commandRow);
+        } else {
+            simulator.textContent = premiumAccessError ||
+                'Premium tractor simulator · Pro or Business plan required.';
+            el.appendChild(simulator);
+        }
         el.querySelector('[data-act="work"]').onclick = () => recordWork(m);
         el.querySelector('[data-act="service"]').onclick = () => logService(m);
         return el;
@@ -91,12 +109,13 @@
     async function simulateMachineCommand(machine, command, status) {
         if (window.prompt(`Simulation only. Type SIMULATE to log "${command}".`) !== 'SIMULATE') return;
         try {
-            await call(Api.simulateMachineryControl(machine.id, {
+            const result = await call(Api.simulateMachineryControl(machine.id, {
                 mode: 'simulation',
                 command,
                 confirmation: 'SIMULATE',
             }));
-            status.textContent = 'Simulation event saved; no tractor or OEM controller was contacted.';
+            const state = result.simulator && result.simulator.state;
+            status.textContent = `Internal simulator state: ${state || command}. No tractor was contacted.`;
         } catch (error) {
             status.textContent = error.message || 'Could not record simulation event.';
             status.style.color = '#b42318';
@@ -536,8 +555,11 @@
             });
         });
         $('#job-machine').addEventListener('change', setPlanWidth);
-        loadMachines()
-            .then(loadJobPlanner)
+        Promise.all([loadMachines(), loadPremiumAccess()])
+            .then(() => {
+                renderMachines();
+                return loadJobPlanner();
+            })
             .catch((error) => {
                 $('#job-plan-status').textContent = error.message || 'Could not load farm or machine data.';
             });

@@ -83,6 +83,11 @@ def _wire(monkeypatch, db, body):
     monkeypatch.setattr(drone, "require_auth", auth)
     monkeypatch.setattr(drone, "parse_json", parse)
 
+    async def premium(_user_id, _env, _tier):
+        return True
+
+    monkeypatch.setattr(drone, "check_tier", premium)
+
 
 @pytest.mark.asyncio
 async def test_create_mission_is_scoped_to_owned_farm(monkeypatch):
@@ -228,6 +233,10 @@ async def test_live_drone_control_is_rejected(monkeypatch):
         "confirmation": "SIMULATE",
     })
 
+    async def starter(_user_id, _env, _tier):
+        return False
+
+    monkeypatch.setattr(drone, "check_tier", starter)
     response = await drone.simulate_control(
         make_request("POST", "http://localhost/api/drone/missions/2/controls"),
         object(), 2,
@@ -259,7 +268,34 @@ async def test_simulated_drone_command_requires_confirmation_and_is_audited(monk
     assert response.status == 201
     assert result["simulated"] is True
     assert result["hardware_dispatched"] is False
+    assert result["simulator"]["state"] == "emergency_stopped"
     assert db.drone_control_events[0]["command"] == "emergency_stop"
+
+
+@pytest.mark.asyncio
+async def test_drone_simulator_requires_pro_or_business(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "ready", "photo_count": 12,
+    })
+    _wire(monkeypatch, db, {
+        "mode": "simulation",
+        "command": "hold",
+        "confirmation": "SIMULATE",
+    })
+
+    async def starter(_user_id, _env, _tier):
+        return False
+
+    monkeypatch.setattr(drone, "check_tier", starter)
+    response = await drone.simulate_control(
+        make_request("POST", "http://localhost/api/drone/missions/2/controls"),
+        object(), 2,
+    )
+
+    assert response.status == 403
+    assert db.drone_control_events == []
 
 
 @pytest.mark.asyncio
@@ -270,11 +306,29 @@ async def test_telemetry_requires_valid_paired_coordinates(monkeypatch):
         "name": "Survey", "status": "ready", "photo_count": 12,
     })
     _wire(monkeypatch, db, {
-        "source": "simulator",
+        "source": "mavlink_log_import",
         "recorded_at": "2026-11-21T12:00:00Z",
         "latitude": -1.2,
         "battery_pct": 90,
     })
+
+    response = await drone.add_telemetry(
+        make_request("POST", "http://localhost/api/drone/missions/2/telemetry"),
+        object(), 2,
+    )
+
+    assert response.status == 400
+    assert db.drone_telemetry == []
+
+
+@pytest.mark.asyncio
+async def test_synthetic_telemetry_samples_are_not_accepted(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "ready", "photo_count": 12,
+    })
+    _wire(monkeypatch, db, {"source": "simulator"})
 
     response = await drone.add_telemetry(
         make_request("POST", "http://localhost/api/drone/missions/2/telemetry"),

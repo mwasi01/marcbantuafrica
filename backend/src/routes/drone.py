@@ -9,8 +9,9 @@ import json
 import math
 from datetime import datetime
 
-from constants import ErrorCode, HTTP
+from constants import ErrorCode, HTTP, Tier
 from db import DB
+from middleware import check_tier
 from services import drone_service as drone
 from utils import (
     error_response,
@@ -297,6 +298,9 @@ async def list_telemetry(request, env, mission_id: int):
     mission = await _owned_mission(db, mission_id, user["id"])
     if not mission:
         return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Drone simulator and telemetry require Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
     rows = await db.query(
         """SELECT id, source, recorded_at, latitude, longitude, altitude_m,
                   speed_mps, battery_pct, flight_state
@@ -308,7 +312,7 @@ async def list_telemetry(request, env, mission_id: int):
 
 
 async def add_telemetry(request, env, mission_id: int):
-    """POST /api/drone/missions/:id/telemetry — import or simulate a sample."""
+    """POST /api/drone/missions/:id/telemetry — record a read-only observation."""
     user, err = require_auth(request, env)
     if err:
         return err
@@ -316,10 +320,13 @@ async def add_telemetry(request, env, mission_id: int):
     mission = await _owned_mission(db, mission_id, user["id"])
     if not mission:
         return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Drone simulator and telemetry require Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
 
     data = await parse_json(request)
     source = str(data.get("source") or "manual").strip().lower()
-    if source not in {"manual", "simulator", "dji_log_import", "mavlink_log_import"}:
+    if source not in {"manual", "dji_log_import", "mavlink_log_import"}:
         return error_response("Unsupported telemetry source", status=HTTP.BAD_REQUEST,
                               code=ErrorCode.VALIDATION_ERROR)
     recorded_at = str(data.get("recorded_at") or now_iso()).strip()
@@ -380,6 +387,9 @@ async def list_control_events(request, env, mission_id: int):
     db = DB(env)
     if not await _owned_mission(db, mission_id, user["id"]):
         return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Drone simulator and telemetry require Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
     rows = await db.query(
         """SELECT id, mode, command, result, created_at FROM drone_control_events
            WHERE mission_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 50""",
@@ -397,10 +407,13 @@ async def simulate_control(request, env, mission_id: int):
     if not await _owned_mission(db, mission_id, user["id"]):
         return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
     data = await parse_json(request)
-    command = str(data.get("command") or "").strip().lower()
     if data.get("mode") != "simulation":
         return error_response("Only simulation mode is available; live control is disabled",
                               status=HTTP.FORBIDDEN, code=ErrorCode.FORBIDDEN)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Drone simulator and telemetry require Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
+    command = str(data.get("command") or "").strip().lower()
     if command not in drone.SIMULATED_DRONE_COMMANDS:
         return error_response("Unsupported simulation command", status=HTTP.BAD_REQUEST,
                               code=ErrorCode.VALIDATION_ERROR)
@@ -415,10 +428,25 @@ async def simulate_control(request, env, mission_id: int):
     if int((recent or {}).get("n") or 0) >= 10:
         return error_response("Simulation command rate limit reached; try again in a minute",
                               status=HTTP.TOO_MANY_REQUESTS, code=ErrorCode.RATE_LIMITED)
+    states = {
+        "hold": "holding",
+        "resume": "in_flight",
+        "return_to_home": "returning_home",
+        "land": "landed",
+        "emergency_stop": "emergency_stopped",
+    }
+    recorded_at = now_iso()
+    simulator = {
+        "source": "internal_simulator",
+        "state": states[command],
+        "recorded_at": recorded_at,
+        "hardware_dispatched": False,
+    }
     result = json.dumps({
         "simulated": True,
         "hardware_dispatched": False,
-        "state": "emergency_stopped" if command == "emergency_stop" else command,
+        "state": states[command],
+        "simulator": simulator,
         "notice": "Simulation only; no drone or flight controller was contacted.",
     })
     event_id = await db.insert("drone_control_events", {
@@ -427,6 +455,6 @@ async def simulate_control(request, env, mission_id: int):
     })
     return success_response({
         "id": event_id, "mode": "simulation", "command": command,
-        "simulated": True, "hardware_dispatched": False,
+        "simulated": True, "hardware_dispatched": False, "simulator": simulator,
         "notice": "Simulation only; no drone or flight controller was contacted.",
     }, message="Simulated command recorded", status=HTTP.CREATED)

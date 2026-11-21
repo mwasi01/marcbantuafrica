@@ -33,7 +33,11 @@ def _wire(monkeypatch, db, body):
     async def parse(_request):
         return body
 
+    async def premium(_user_id, _env, _tier):
+        return True
+
     monkeypatch.setattr(machinery, "parse_json", parse)
+    monkeypatch.setattr(machinery, "check_tier", premium)
 
 
 @pytest.mark.asyncio
@@ -45,6 +49,10 @@ async def test_live_tractor_control_is_rejected(monkeypatch):
         "confirmation": "SIMULATE",
     })
 
+    async def starter(_user_id, _env, _tier):
+        return False
+
+    monkeypatch.setattr(machinery, "check_tier", starter)
     response = await machinery.simulate_control(
         make_request("POST", "http://localhost/api/machinery/4/controls"),
         object(), 4,
@@ -72,4 +80,27 @@ async def test_tractor_simulation_is_audited_without_hardware_dispatch(monkeypat
     assert response.status == 201
     assert data["simulated"] is True
     assert data["hardware_dispatched"] is False
+    assert data["simulator"]["state"] == "emergency_stopped"
     assert db.events[0]["command"] == "emergency_stop"
+
+
+@pytest.mark.asyncio
+async def test_tractor_simulator_requires_pro_or_business(monkeypatch):
+    db = MachineDB()
+    _wire(monkeypatch, db, {
+        "mode": "simulation",
+        "command": "start",
+        "confirmation": "SIMULATE",
+    })
+
+    async def starter(_user_id, _env, _tier):
+        return False
+
+    monkeypatch.setattr(machinery, "check_tier", starter)
+    response = await machinery.simulate_control(
+        make_request("POST", "http://localhost/api/machinery/4/controls"),
+        object(), 4,
+    )
+
+    assert response.status == 403
+    assert db.events == []

@@ -68,6 +68,7 @@ import com.marcbantu.africa.ui.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 private suspend fun analyzeRgbPhoto(context: android.content.Context, uri: Uri): JSONObject? =
@@ -133,6 +134,8 @@ fun DroneMissionsScreen() {
     var status by remember { mutableStateOf("") }
     var statusError by remember { mutableStateOf(false) }
     var pendingPlan by remember { mutableStateOf<String?>(null) }
+    var premiumAgriTech by remember { mutableStateOf(false) }
+    var premiumAccessError by remember { mutableStateOf("") }
 
     val planExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val content = pendingPlan
@@ -225,6 +228,10 @@ fun DroneMissionsScreen() {
 
     LaunchedEffect(Unit) {
         loading = true
+        val subscription = Api.get("/api/farmers/subscription", cache = false)
+        premiumAgriTech = subscription.ok &&
+            subscription.obj?.optJSONObject("features")?.optBoolean("advanced_agritech", false) == true
+        premiumAccessError = if (subscription.ok) "" else subscription.error ?: "Could not verify premium feature access."
         val farmResult = Api.get("/api/farms", cache = false)
         if (farmResult.ok) {
             farms = farmResult.list("farms")
@@ -321,7 +328,7 @@ fun DroneMissionsScreen() {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Create a provider-neutral DJI/MAVLink planning brief, estimate RGB greenness from photos, and review read-only or simulated telemetry. No flight commands are sent. RGB estimates are not NDVI or a crop diagnosis.",
+                            "Create non-executable DJI/MAVLink planning briefs and estimate RGB greenness from photos. Pro and Business include an internal flight-state simulator and read-only imported logs; no live aircraft connection is configured. RGB estimates are not NDVI or a crop diagnosis.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -419,6 +426,8 @@ fun DroneMissionsScreen() {
                     items(missions, key = { it.s("id") }) { mission ->
                         MissionCard(
                             mission = mission,
+                            premiumAgriTech = premiumAgriTech,
+                            premiumAccessError = premiumAccessError,
                             uploading = uploadingMissionId == mission.s("id"),
                             onAddPhotos = {
                                 uploadMission = mission
@@ -452,15 +461,58 @@ fun DroneMissionsScreen() {
 @Composable
 private fun MissionCard(
     mission: JSONObject,
+    premiumAgriTech: Boolean,
+    premiumAccessError: String,
     uploading: Boolean,
     onAddPhotos: () -> Unit,
     onOpenAsset: (String) -> Unit,
     onExportPlan: (JSONObject) -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showSimulationConfirm by remember { mutableStateOf("") }
     var simulationStatus by remember { mutableStateOf("") }
     var telemetrySummary by remember { mutableStateOf("") }
+    var telemetrySource by remember { mutableStateOf("mavlink_log_import") }
+    val telemetryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                var imported = 0
+                try {
+                    val content = withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Could not read the selected telemetry file.")
+                        if (bytes.size > 2 * 1024 * 1024) error("Telemetry JSON must be 2 MB or smaller.")
+                        bytes.toString(Charsets.UTF_8)
+                    }
+                    val samples = runCatching { JSONArray(content) }.getOrNull()
+                        ?: JSONObject(content).optJSONArray("samples")
+                        ?: error("Choose a JSON array or an object containing a samples array.")
+                    if (samples.length() !in 1..30) error("Telemetry logs must contain 1–30 samples.")
+                    val fields = listOf(
+                        "recorded_at", "latitude", "longitude", "altitude_m",
+                        "speed_mps", "battery_pct", "flight_state",
+                    )
+                    for (index in 0 until samples.length()) {
+                        val sample = samples.optJSONObject(index)
+                            ?: error("Telemetry sample ${index + 1} must be a JSON object.")
+                        val payload = JSONObject().put("source", telemetrySource)
+                        fields.forEach { field -> if (sample.has(field)) payload.put(field, sample.get(field)) }
+                        val result = Api.post(
+                            "/api/drone/missions/${mission.i("id")}/telemetry",
+                            payload,
+                        )
+                        if (!result.ok) error(result.error ?: "Telemetry sample ${index + 1} failed.")
+                        imported++
+                    }
+                    telemetrySummary = "$imported read-only log sample(s) imported. This is recorded flight data, not a live aircraft connection."
+                } catch (e: Exception) {
+                    val prefix = if (imported > 0) "$imported sample(s) imported; remaining samples failed. " else ""
+                    telemetrySummary = prefix + (e.message ?: "Could not import telemetry log.")
+                }
+            }
+        }
+    }
     val assets = mission.optJSONArray("assets")?.let { array ->
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }.orEmpty()
@@ -546,43 +598,55 @@ private fun MissionCard(
         OutlinedButton(onClick = { onExportPlan(mission) }) {
             Text("Export planning brief (non-executable)")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val result = Api.post(
-                        "/api/drone/missions/${mission.i("id")}/telemetry",
-                        jsonOf(
-                            "source" to "simulator",
-                            "flight_state" to "simulated",
-                            "battery_pct" to 100,
-                            "speed_mps" to 0,
-                        ),
-                    )
-                    simulationStatus = if (result.ok) {
-                        "Simulated telemetry saved; no aircraft was contacted."
-                    } else result.error ?: "Could not save telemetry."
-                }
-            }) { Text("Add simulated telemetry") }
-            OutlinedButton(onClick = {
-                scope.launch {
-                    val telemetry = Api.get("/api/drone/missions/${mission.i("id")}/telemetry", cache = false)
-                    val controls = Api.get("/api/drone/missions/${mission.i("id")}/controls", cache = false)
-                    telemetrySummary = if (!telemetry.ok || !controls.ok) {
-                        telemetry.error ?: controls.error ?: "Could not load history."
-                    } else {
-                        val latest = telemetry.list().firstOrNull()
-                        val lastCommand = controls.list().firstOrNull()?.s("command")
-                        "Latest: ${latest?.s("source", default = "none") ?: "no telemetry"}; last simulated command: ${lastCommand ?: "none"}."
+        if (premiumAgriTech) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = telemetrySource == "dji_log_import",
+                    onClick = { telemetrySource = "dji_log_import" },
+                    label = { Text("DJI log") },
+                )
+                FilterChip(
+                    selected = telemetrySource == "mavlink_log_import",
+                    onClick = { telemetrySource = "mavlink_log_import" },
+                    label = { Text("MAVLink log") },
+                )
+            }
+            OutlinedButton(onClick = { telemetryPicker.launch(arrayOf("application/json")) }) {
+                Text("Import read-only telemetry JSON")
+            }
+            Text(
+                "JSON array or { \"samples\": [...] }; 1–30 samples, maximum 2 MB.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val telemetry = Api.get("/api/drone/missions/${mission.i("id")}/telemetry", cache = false)
+                        val controls = Api.get("/api/drone/missions/${mission.i("id")}/controls", cache = false)
+                        telemetrySummary = if (!telemetry.ok || !controls.ok) {
+                            telemetry.error ?: controls.error ?: "Could not load history."
+                        } else {
+                            val latest = telemetry.list().firstOrNull()
+                            val lastCommand = controls.list().firstOrNull()?.s("command")
+                            "Latest imported telemetry: ${latest?.s("source", default = "none") ?: "none"}; last simulator command: ${lastCommand ?: "none"}."
+                        }
+                    }
+                }) { Text("Read telemetry & simulator audit") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("hold", "resume", "return_to_home", "land", "emergency_stop").forEach { command ->
+                    OutlinedButton(onClick = { showSimulationConfirm = command }) {
+                        Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
                     }
                 }
-            }) { Text("Read telemetry/audit") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("hold", "return_to_home", "emergency_stop").forEach { command ->
-                OutlinedButton(onClick = { showSimulationConfirm = command }) {
-                    Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
-                }
             }
+        } else {
+            Text(
+                premiumAccessError.ifBlank { "Premium internal drone simulator and telemetry · Pro or Business plan required." },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+            )
         }
         if (simulationStatus.isNotBlank()) {
             Text(simulationStatus, style = MaterialTheme.typography.bodySmall, color = TextMuted)
@@ -606,7 +670,7 @@ private fun MissionCard(
     if (showSimulationConfirm.isNotBlank()) {
         AlertDialog(
             onDismissRequest = { showSimulationConfirm = "" },
-            title = { Text("Simulation only") },
+            title = { Text("Internal simulator") },
             text = { Text("Confirm recording ${titleCase(showSimulationConfirm)} in the simulator. No aircraft or controller will be contacted.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -617,10 +681,12 @@ private fun MissionCard(
                             "/api/drone/missions/${mission.i("id")}/controls",
                             jsonOf("mode" to "simulation", "command" to command, "confirmation" to "SIMULATE"),
                         )
-                        simulationStatus = if (result.ok) "Simulation event saved; hardware dispatch is disabled."
-                        else result.error ?: "Could not record simulation event."
+                        simulationStatus = if (result.ok) {
+                            val state = result.obj?.optJSONObject("simulator")?.optString("state")
+                            "Simulator state: ${state?.takeIf { it.isNotBlank() } ?: command}. No aircraft was contacted."
+                        } else result.error ?: "Could not run simulator command."
                     }
-                }) { Text("Confirm simulation") }
+                }) { Text("Run simulation") }
             },
             dismissButton = { TextButton(onClick = { showSimulationConfirm = "" }) { Text("Cancel") } },
         )
@@ -652,6 +718,8 @@ fun FieldPlannerScreen() {
     var pendingExport by remember { mutableStateOf<String?>(null) }
     var pendingTractorCommand by remember { mutableStateOf("") }
     var tractorControlStatus by remember { mutableStateOf("") }
+    var premiumAgriTech by remember { mutableStateOf(false) }
+    var premiumAccessError by remember { mutableStateOf("") }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val content = pendingExport
@@ -691,6 +759,10 @@ fun FieldPlannerScreen() {
 
     LaunchedEffect(Unit) {
         loading = true
+        val subscription = Api.get("/api/farmers/subscription", cache = false)
+        premiumAgriTech = subscription.ok &&
+            subscription.obj?.optJSONObject("features")?.optBoolean("advanced_agritech", false) == true
+        premiumAccessError = if (subscription.ok) "" else subscription.error ?: "Could not verify premium feature access."
         val farmResult = Api.get("/api/farms", cache = false)
         if (farmResult.ok) {
             farms = farmResult.list("farms")
@@ -959,28 +1031,36 @@ fun FieldPlannerScreen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (selectedMachine != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("start", "pause", "stop", "emergency_stop").forEach { command ->
-                                    OutlinedButton(onClick = { pendingTractorCommand = command }) {
-                                        Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
+                            if (premiumAgriTech) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("start", "pause", "stop", "emergency_stop").forEach { command ->
+                                        OutlinedButton(onClick = { pendingTractorCommand = command }) {
+                                            Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
+                                        }
                                     }
                                 }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        val result = Api.get(
+                                            "/api/machinery/${selectedMachine.i("id")}/controls",
+                                            cache = false,
+                                        )
+                                        tractorControlStatus = if (!result.ok) {
+                                            result.error ?: "Could not load command audit."
+                                        } else {
+                                            val last = result.list().firstOrNull()
+                                            if (last == null) "No simulator events yet."
+                                            else "Last simulator command: ${last.s("command")} · ${last.s("created_at")}"
+                                        }
+                                    }
+                                }) { Text("Read simulator audit") }
+                            } else {
+                                Text(
+                                    premiumAccessError.ifBlank { "Premium tractor simulator · Pro or Business plan required." },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                )
                             }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    val result = Api.get(
-                                        "/api/machinery/${selectedMachine.i("id")}/controls",
-                                        cache = false,
-                                    )
-                                    tractorControlStatus = if (!result.ok) {
-                                        result.error ?: "Could not load command audit."
-                                    } else {
-                                        val last = result.list().firstOrNull()
-                                        if (last == null) "No simulated command events yet."
-                                        else "Last simulated command: ${last.s("command")} · ${last.s("created_at")}"
-                                    }
-                                }
-                            }) { Text("Read command audit") }
                         } else {
                             Text("Select a registered tractor to open its simulator.")
                         }
@@ -1010,7 +1090,7 @@ fun FieldPlannerScreen() {
     if (pendingTractorCommand.isNotBlank() && selectedMachine != null) {
         AlertDialog(
             onDismissRequest = { pendingTractorCommand = "" },
-            title = { Text("Simulation only") },
+            title = { Text("Internal simulator") },
             text = { Text("Confirm recording ${titleCase(pendingTractorCommand)} for ${selectedMachine.s("name", default = "this tractor")}. No tractor or OEM controller will be contacted.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -1022,10 +1102,11 @@ fun FieldPlannerScreen() {
                             jsonOf("mode" to "simulation", "command" to command, "confirmation" to "SIMULATE"),
                         )
                         tractorControlStatus = if (result.ok) {
-                            "Simulation event saved; hardware dispatch is disabled."
-                        } else result.error ?: "Could not record simulation event."
+                            val state = result.obj?.optJSONObject("simulator")?.optString("state")
+                            "Simulator state: ${state?.takeIf { it.isNotBlank() } ?: command}. No tractor was contacted."
+                        } else result.error ?: "Could not run simulator command."
                     }
-                }) { Text("Confirm simulation") }
+                }) { Text("Run simulation") }
             },
             dismissButton = { TextButton(onClick = { pendingTractorCommand = "" }) { Text("Cancel") } },
         )

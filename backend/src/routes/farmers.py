@@ -10,6 +10,7 @@ from utils import (
 from validators import ValidationError
 from constants import HTTP, ErrorCode, Tier, Language
 from db import DB
+from middleware import check_tier
 
 
 # ============================================================
@@ -285,6 +286,9 @@ async def subscription_info(request, env):
     return success_response({
         'tier': tier,
         'expires_at': farmer['subscription_expires_at'],
+        'features': {
+            'advanced_agritech': await check_tier(user['id'], env, Tier.PRO),
+        },
         'limits': limits,
         'usage': {
             'farms': farm_count,

@@ -6,8 +6,9 @@ hectares), record services, and hire them out to other farmers.
 """
 import json
 
-from constants import ErrorCode, HTTP
+from constants import ErrorCode, HTTP, Tier
 from db import DB
+from middleware import check_tier
 from services import machinery_service as mech
 from utils import (
     error_response,
@@ -463,6 +464,9 @@ async def list_control_events(request, env, machine_id: int):
     db = DB(env)
     if not await _owned(db, machine_id, user["id"]):
         return error_response("Machine not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Tractor simulator requires Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
     rows = await db.query(
         """SELECT id, mode, command, result, created_at FROM tractor_control_events
            WHERE machinery_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 50""",
@@ -481,11 +485,14 @@ async def simulate_control(request, env, machine_id: int):
     if not machine:
         return error_response("Machine not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
     data = await parse_json(request)
-    command = str(data.get("command") or "").strip().lower()
-    allowed = {"start", "pause", "stop", "emergency_stop"}
     if data.get("mode") != "simulation":
         return error_response("Only simulation mode is available; live control is disabled",
                               status=HTTP.FORBIDDEN, code=ErrorCode.FORBIDDEN)
+    if not await check_tier(user["id"], env, Tier.PRO):
+        return error_response("Tractor simulator requires Pro or Business",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.TIER_LIMIT_EXCEEDED)
+    command = str(data.get("command") or "").strip().lower()
+    allowed = {"start", "pause", "stop", "emergency_stop"}
     if command not in allowed:
         return error_response("Unsupported tractor simulation command",
                               status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
@@ -500,11 +507,24 @@ async def simulate_control(request, env, machine_id: int):
     if int((recent or {}).get("n") or 0) >= 10:
         return error_response("Simulation command rate limit reached; try again in a minute",
                               status=HTTP.TOO_MANY_REQUESTS, code=ErrorCode.RATE_LIMITED)
+    states = {
+        "start": "running",
+        "pause": "paused",
+        "stop": "stopped",
+        "emergency_stop": "emergency_stopped",
+    }
+    simulator = {
+        "source": "internal_simulator",
+        "state": states[command],
+        "machine_name": machine.get("name"),
+        "recorded_at": now_iso(),
+        "hardware_dispatched": False,
+    }
     result = json.dumps({
         "simulated": True,
         "hardware_dispatched": False,
-        "machine_name": machine.get("name"),
-        "state": "emergency_stopped" if command == "emergency_stop" else command,
+        "state": states[command],
+        "simulator": simulator,
         "notice": "Simulation only; no tractor or OEM controller was contacted.",
     })
     event_id = await db.insert("tractor_control_events", {
@@ -513,6 +533,6 @@ async def simulate_control(request, env, machine_id: int):
     })
     return success_response({
         "id": event_id, "mode": "simulation", "command": command,
-        "simulated": True, "hardware_dispatched": False,
+        "simulated": True, "hardware_dispatched": False, "simulator": simulator,
         "notice": "Simulation only; no tractor or OEM controller was contacted.",
     }, message="Simulated command recorded", status=HTTP.CREATED)

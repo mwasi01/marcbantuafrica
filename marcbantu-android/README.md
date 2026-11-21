@@ -33,7 +33,7 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 - Satellite tiles are a delayed NASA Terra MODIS daily product (~250 m), not live or parcel-resolution imagery.
 - Drone photo analysis is a coarse RGB VARI greenness proxy only. It is not NDVI, calibrated multispectral processing, or an agronomic diagnosis; plot overlays show plot-wide averages, not spatial crop maps.
 - DJI/MAVLink planning briefs are provider-labelled JSON planning documents, not executable flight plans. Telemetry is read-only/imported or simulated.
-- Drone and tractor command controls are simulation-only, require explicit confirmation, and are audited. The API rejects live mode; no real hardware command transmission, flight-controller, OEM, or ISOBUS adapter is enabled.
+- The internal drone and tractor state simulators and imported telemetry/audits require Pro or Business. Simulator actions require confirmation and are audited; the API enforces the tier and rejects live mode. Drone logs can be imported as JSON arrays or `{ "samples": [...] }` (up to 30 samples per file). Imported telemetry is recorded flight data, not a live feed. No real hardware, flight-controller, OEM, or ISOBUS command adapter is enabled.
 - Tractor plans are saved as tasks and can be exported for operator review; they are not machine control files.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 

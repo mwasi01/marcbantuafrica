@@ -10,6 +10,8 @@
     const $ = (selector) => document.querySelector(selector);
     const form = $('#mission-form');
     let farms = [];
+    let premiumAgriTech = false;
+    let premiumAccessError = '';
 
     async function call(promise) {
         const res = await promise;
@@ -43,6 +45,16 @@
         farmSelect.disabled = false;
         farms.forEach((farm) => addOption(farmSelect, farm.id, farm.name));
         await loadPlots();
+    }
+
+    async function loadPremiumAccess() {
+        const result = await Api.subscription();
+        premiumAccessError = !result || !result.ok
+            ? (result && result.error) || 'Could not verify premium feature access.'
+            : '';
+        premiumAgriTech = !!(result && result.ok &&
+            result.data && result.data.features &&
+            result.data.features.advanced_agritech === true);
     }
 
     async function loadPlots() {
@@ -229,59 +241,96 @@
         });
         label.appendChild(input);
         actions.appendChild(label);
-        const telemetryButton = document.createElement('button');
-        telemetryButton.type = 'button';
-        telemetryButton.className = 'btn-secondary';
-        telemetryButton.textContent = 'Add simulated telemetry';
-        telemetryButton.addEventListener('click', () => simulateTelemetry(mission));
-        actions.appendChild(telemetryButton);
-        const control = document.createElement('select');
-        control.setAttribute('aria-label', 'Simulation-only drone command');
-        [['hold', 'Hold'], ['resume', 'Resume'], ['return_to_home', 'Return to home'], ['land', 'Land'], ['emergency_stop', 'Emergency stop']]
-            .forEach(([value, name]) => addOption(control, value, name));
-        actions.appendChild(control);
-        const controlButton = document.createElement('button');
-        controlButton.type = 'button';
-        controlButton.className = 'btn-secondary';
-        controlButton.textContent = 'Simulate command';
-        controlButton.addEventListener('click', () => simulateCommand(mission, control.value));
-        actions.appendChild(controlButton);
-        const history = document.createElement('button');
-        history.type = 'button';
-        history.className = 'btn-secondary';
-        history.textContent = 'Read telemetry & audit';
-        history.addEventListener('click', () => showMissionHistory(mission, card));
-        actions.appendChild(history);
+        if (premiumAgriTech) {
+            const telemetrySource = document.createElement('select');
+            telemetrySource.setAttribute('aria-label', 'Telemetry log format');
+            [['dji_log_import', 'DJI log'], ['mavlink_log_import', 'MAVLink log']]
+                .forEach(([value, name]) => addOption(telemetrySource, value, name));
+            const importLabel = document.createElement('label');
+            importLabel.className = 'btn-secondary';
+            importLabel.textContent = 'Import read-only telemetry JSON';
+            importLabel.title = 'Use a JSON array or { "samples": [...] } with 1–30 samples (2 MB maximum).';
+            const importInput = document.createElement('input');
+            importInput.type = 'file';
+            importInput.accept = '.json,application/json';
+            importInput.hidden = true;
+            importInput.addEventListener('change', () => {
+                const file = importInput.files && importInput.files[0];
+                if (file) importTelemetryLog(mission, file, telemetrySource.value);
+                importInput.value = '';
+            });
+            importLabel.appendChild(importInput);
+            actions.append(telemetrySource, importLabel);
+            const control = document.createElement('select');
+            control.setAttribute('aria-label', 'Internal drone simulator command');
+            [['hold', 'Hold'], ['resume', 'Resume'], ['return_to_home', 'Return to home'], ['land', 'Land'], ['emergency_stop', 'Emergency stop']]
+                .forEach(([value, name]) => addOption(control, value, name));
+            actions.appendChild(control);
+            const controlButton = document.createElement('button');
+            controlButton.type = 'button';
+            controlButton.className = 'btn-secondary';
+            controlButton.textContent = 'Run in simulator';
+            controlButton.addEventListener('click', () => simulateCommand(mission, control.value));
+            actions.appendChild(controlButton);
+            const history = document.createElement('button');
+            history.type = 'button';
+            history.className = 'btn-secondary';
+            history.textContent = 'Read simulator telemetry & audit';
+            history.addEventListener('click', () => showMissionHistory(mission, card));
+            actions.appendChild(history);
+        } else {
+            appendText(
+                actions,
+                'span',
+                premiumAccessError || 'Premium simulator and telemetry · Pro or Business plan required',
+                'mission-note'
+            );
+        }
         card.appendChild(actions);
         return card;
-    }
-
-    async function simulateTelemetry(mission) {
-        try {
-            await call(Api.addDroneTelemetry(mission.id, {
-                source: 'simulator',
-                flight_state: 'simulated',
-                battery_pct: 100,
-                speed_mps: 0,
-            }));
-            statusMessage('Simulated telemetry recorded; no aircraft was contacted.');
-        } catch (error) {
-            statusMessage(error.message || 'Could not record simulated telemetry.', true);
-        }
     }
 
     async function simulateCommand(mission, command) {
         if (window.prompt(`Simulation only. Type SIMULATE to log "${command}".`) !== 'SIMULATE') return;
         try {
-            await call(Api.simulateDroneControl(mission.id, {
+            const result = await call(Api.simulateDroneControl(mission.id, {
                 mode: 'simulation',
                 command,
                 confirmation: 'SIMULATE',
             }));
-            statusMessage('Simulation event saved; no drone or flight controller was contacted.');
+            const state = result.simulator && result.simulator.state;
+            statusMessage(`Internal simulator state: ${state || command}. No aircraft was contacted.`);
             await loadMissions();
         } catch (error) {
             statusMessage(error.message || 'Could not save simulation event.', true);
+        }
+    }
+
+    async function importTelemetryLog(mission, file, source) {
+        let imported = 0;
+        try {
+            if (file.size > 2 * 1024 * 1024) throw new Error('Telemetry JSON must be 2 MB or smaller.');
+            const parsed = JSON.parse(await file.text());
+            const samples = Array.isArray(parsed) ? parsed : parsed && parsed.samples;
+            if (!Array.isArray(samples) || samples.length < 1 || samples.length > 30) {
+                throw new Error('Choose a JSON array or { "samples": [...] } with 1–30 telemetry samples.');
+            }
+            const fields = ['recorded_at', 'latitude', 'longitude', 'altitude_m', 'speed_mps', 'battery_pct', 'flight_state'];
+            for (const sample of samples) {
+                if (!sample || typeof sample !== 'object' || Array.isArray(sample)) {
+                    throw new Error(`Telemetry sample ${imported + 1} must be a JSON object.`);
+                }
+                const payload = { source };
+                fields.forEach((field) => {
+                    if (Object.prototype.hasOwnProperty.call(sample, field)) payload[field] = sample[field];
+                });
+                await call(Api.addDroneTelemetry(mission.id, payload));
+                imported++;
+            }
+            statusMessage(`${imported} read-only telemetry sample(s) imported. This is logged flight data, not a live aircraft connection.`);
+        } catch (error) {
+            const prefix = imported ? `${imported} sample(s) imported; remaining samples failed. ` : '';
+            statusMessage(prefix + (error.message || 'Could not import telemetry log.'), true);
         }
     }
 
@@ -408,8 +457,9 @@
             loadPlots().catch((error) => statusMessage(error.message, true));
         });
         form.addEventListener('submit', createMission);
-        loadFarms().catch((error) => statusMessage(error.message || 'Could not load farms.', true));
-        loadMissions();
+        Promise.all([loadFarms(), loadPremiumAccess()])
+            .then(loadMissions)
+            .catch((error) => statusMessage(error.message || 'Could not load drone missions.', true));
     }
 
     window.addEventListener('load', boot);
