@@ -23,6 +23,7 @@
     let draft = [];            // [{lat, lng}]
     let mode = 'idle';         // idle | draw | walk
     let watchId = null;
+    let rgbOverlayEnabled = false;
 
     const SOURCE_PLOTS = 'plots';
     const SOURCE_DRAFT = 'draft';
@@ -142,6 +143,18 @@
             map.addLayer({
                 id: 'plots-fill', type: 'fill', source: SOURCE_PLOTS,
                 paint: { 'fill-color': '#1a3c2e', 'fill-opacity': 0.18 },
+            });
+            map.addLayer({
+                id: 'plots-rgb-health', type: 'fill', source: SOURCE_PLOTS,
+                filter: ['has', 'rgbVigor'],
+                layout: { visibility: 'none' },
+                paint: {
+                    'fill-color': [
+                        'interpolate', ['linear'], ['get', 'rgbVigor'],
+                        -0.5, '#c0392b', 0.05, '#e3b341', 0.5, '#2f855a',
+                    ],
+                    'fill-opacity': 0.45,
+                },
             });
             map.addLayer({
                 id: 'plots-line', type: 'line', source: SOURCE_PLOTS,
@@ -337,6 +350,26 @@
 
     async function loadPlots() {
         plots = (await call(Api.listPlots(selectedFarmId))) || [];
+        try {
+            const missions = (await call(Api.listDroneMissions({ farm_id: selectedFarmId }))) || [];
+            const healthByPlot = new Map();
+            missions.forEach((mission) => {
+                const summary = mission.rgb_health;
+                if (!mission.plot_id || !summary || !Number.isFinite(Number(summary.mean_vari))) return;
+                const current = healthByPlot.get(String(mission.plot_id)) || [];
+                current.push(Number(summary.mean_vari));
+                healthByPlot.set(String(mission.plot_id), current);
+            });
+            plots.forEach((plot) => {
+                const scores = healthByPlot.get(String(plot.id)) || [];
+                plot.rgb_vigor = scores.length
+                    ? scores.reduce((sum, score) => sum + score, 0) / scores.length
+                    : null;
+            });
+        } catch (error) {
+            console.warn('RGB plot overlay unavailable:', error);
+            plots.forEach((plot) => { plot.rgb_vigor = null; });
+        }
         selectedPlot = plots[0] || null;
         renderPlots();
         renderPlotsOnMap();
@@ -362,7 +395,9 @@
             el.className = 'plot-item' + (selectedPlot && p.id === selectedPlot.id ? ' active' : '');
             const area = p.area_ha != null ? Number(p.area_ha).toFixed(2) + ' ha'
                 : (p.size_acres ? Number(p.size_acres).toFixed(2) + ' ac' : 'no boundary');
-            el.innerHTML = '<span>' + p.name + '</span><small>' + area + '</small>';
+            const health = Number.isFinite(p.rgb_vigor)
+                ? ` · RGB ${Number(p.rgb_vigor).toFixed(2)}` : '';
+            el.innerHTML = '<span>' + p.name + '</span><small>' + area + health + '</small>';
             el.onclick = () => {
                 selectedPlot = p;
                 draft = p.geometry ? Geo.fromGeoJSON(p.geometry) : [];
@@ -388,6 +423,7 @@
             properties: {
                 id: p.id, name: p.name,
                 selected: !!(selectedPlot && selectedPlot.id === p.id),
+                ...(Number.isFinite(p.rgb_vigor) ? { rgbVigor: p.rgb_vigor } : {}),
             },
             geometry: p.geometry,
         }));
@@ -459,6 +495,15 @@
         $('#locate-btn').addEventListener('click', locate);
         $('#fit-btn').addEventListener('click', fitPlots);
         $('#base-layer-select').addEventListener('change', (e) => setBaseLayer(e.target.value));
+        $('#rgb-overlay-toggle').addEventListener('change', (e) => {
+            rgbOverlayEnabled = e.target.checked;
+            if (map && map.getLayer('plots-rgb-health')) {
+                map.setLayoutProperty('plots-rgb-health', 'visibility',
+                    rgbOverlayEnabled ? 'visible' : 'none');
+            }
+            $('#rgb-overlay-status').textContent = rgbOverlayEnabled
+                ? 'RGB greenness estimate only; not NDVI or diagnosis.' : '';
+        });
         const satellite = satelliteProvider();
         $('#satellite-date').textContent = satellite.date;
         $('#satellite-description').textContent = satellite.label;

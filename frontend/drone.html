@@ -84,9 +84,10 @@
             <div class="panel">
                 <div class="panel-head"><h3><i class="fas fa-helicopter"></i> Create a mission</h3></div>
                 <p class="mission-note">
-                    Record a flight and upload its photos here. A mission becomes ready after 12 photos.
-                    Photogrammetry and crop-health processing are not connected yet, so this page will not claim
-                    that uploaded images have been analyzed.
+                    Create a provider-neutral survey brief for manual, DJI, or MAVLink planning. Exported briefs are
+                    non-executable and are not sent to aircraft. Uploaded RGB photos get a coarse visual greenness
+                    estimate; it is not NDVI, calibrated imagery, or an agronomic diagnosis. Telemetry and controls
+                    below are read-only or simulated; no hardware commands are sent.
                 </p>
                 <form id="mission-form" class="mission-form" style="margin-top:14px">
                     <label>Farm
@@ -109,6 +110,13 @@
                     </label>
                     <label>Image overlap (%)
                         <input name="overlap_pct" type="number" min="0" max="100" step="1" placeholder="Recommended 70%+">
+                    </label>
+                    <label>Planning profile
+                        <select name="platform">
+                            <option value="manual">Manual / generic</option>
+                            <option value="dji">DJI planning brief</option>
+                            <option value="mavlink">MAVLink planning brief</option>
+                        </select>
                     </label>
                     <label>Flight photos
                         <input name="photos" type="file" accept="image/*" multiple>

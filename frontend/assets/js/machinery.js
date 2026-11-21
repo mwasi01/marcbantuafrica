@@ -56,9 +56,63 @@
                 <button class="btn-secondary" data-act="work">Record work</button>
                 <button class="btn-secondary" data-act="service">Log service</button>
             </div>`;
+        const simulator = document.createElement('div');
+        simulator.className = 'mission-note';
+        simulator.style.cssText = 'margin-top:10px;padding:10px;border-radius:8px;background:#f5f7f4;color:#53665b;font-size:13px';
+        simulator.textContent = 'Simulator only: no tractor or OEM controller is connected; real command transmission is disabled.';
+        const commandRow = document.createElement('div');
+        commandRow.className = 'row-actions';
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', 'Simulation-only tractor command');
+        [['start', 'Start'], ['pause', 'Pause'], ['stop', 'Stop'], ['emergency_stop', 'Emergency stop']]
+            .forEach(([value, label]) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label;
+                select.appendChild(option);
+            });
+        const simulate = document.createElement('button');
+        simulate.type = 'button';
+        simulate.className = 'btn-secondary';
+        simulate.textContent = 'Simulate command';
+        simulate.onclick = () => simulateMachineCommand(m, select.value, simulator);
+        const audit = document.createElement('button');
+        audit.type = 'button';
+        audit.className = 'btn-secondary';
+        audit.textContent = 'Read audit';
+        audit.onclick = () => showMachineAudit(m, simulator);
+        commandRow.append(select, simulate, audit);
+        el.append(simulator, commandRow);
         el.querySelector('[data-act="work"]').onclick = () => recordWork(m);
         el.querySelector('[data-act="service"]').onclick = () => logService(m);
         return el;
+    }
+
+    async function simulateMachineCommand(machine, command, status) {
+        if (window.prompt(`Simulation only. Type SIMULATE to log "${command}".`) !== 'SIMULATE') return;
+        try {
+            await call(Api.simulateMachineryControl(machine.id, {
+                mode: 'simulation',
+                command,
+                confirmation: 'SIMULATE',
+            }));
+            status.textContent = 'Simulation event saved; no tractor or OEM controller was contacted.';
+        } catch (error) {
+            status.textContent = error.message || 'Could not record simulation event.';
+            status.style.color = '#b42318';
+        }
+    }
+
+    async function showMachineAudit(machine, status) {
+        try {
+            const events = (await call(Api.listMachineryControls(machine.id))) || [];
+            status.textContent = events.length
+                ? `Latest simulated command: ${events[0].command} · ${events[0].created_at}. Hardware dispatch is disabled.`
+                : 'No simulated command events yet.';
+        } catch (error) {
+            status.textContent = error.message || 'Could not load command audit.';
+            status.style.color = '#b42318';
+        }
     }
 
     function renderMachines() {
@@ -188,6 +242,7 @@
             },
             operator_confirmation_required: true,
             machine_control_file: false,
+            control_mode: 'simulation_only',
             notice: 'Planning document only. Not transmitted to or executable by tractor software.',
         };
         const description = [

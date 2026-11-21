@@ -14,6 +14,8 @@ class MissionDB:
         self.missions = []
         self.assets = []
         self.uploads = []
+        self.drone_control_events = []
+        self.drone_telemetry = []
         self.next_id = 1
 
     async def query_one(self, sql, params):
@@ -42,6 +44,8 @@ class MissionDB:
             count = sum(1 for a in self.assets
                         if a["mission_id"] == params[0] and a["kind"] == params[1])
             return {"n": count}
+        if "COUNT(*) AS n FROM drone_control_events" in sql:
+            return {"n": len(self.drone_control_events)}
         return None
 
     async def query(self, sql, params):
@@ -53,7 +57,12 @@ class MissionDB:
         row = dict(values)
         row["id"] = self.next_id
         self.next_id += 1
-        rows = {"drone_missions": self.missions, "drone_assets": self.assets}[table]
+        rows = {
+            "drone_missions": self.missions,
+            "drone_assets": self.assets,
+            "drone_control_events": self.drone_control_events,
+            "drone_telemetry": self.drone_telemetry,
+        }[table]
         rows.append(row)
         return row["id"]
 
@@ -169,3 +178,123 @@ async def test_photo_threshold_marks_mission_ready(monkeypatch):
     mission = json.loads(response.body)["data"]
     assert mission["status"] == "ready"
     assert mission["photo_count"] == 12
+
+
+@pytest.mark.asyncio
+async def test_rgb_analysis_is_validated_and_included_in_mission_summary(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "uploading", "photo_count": 1,
+        "overlap_pct": 75,
+    })
+    db.uploads.append({
+        "id": 8, "farmer_id": 7, "farm_id": 3, "file_key": "uploads/7/photo.jpg",
+        "file_size": 10, "mime_type": "image/jpeg",
+    })
+    _wire(monkeypatch, db, {
+        "upload_id": 8,
+        "kind": "photo",
+        "rgb_analysis": {
+            "method": "vari_rgb_v1",
+            "mean_vari": 0.3,
+            "green_fraction": 0.6,
+            "sample_count": 100,
+        },
+    })
+
+    response = await drone.add_asset(
+        make_request("POST", "http://localhost/api/drone/missions/2/assets"),
+        object(), 2,
+    )
+
+    assert response.status == 201
+    mission = json.loads(response.body)["data"]
+    assert mission["rgb_health"]["method"] == "vari_rgb_v1"
+    assert mission["rgb_health"]["mean_vari"] == 0.3
+    assert mission["assets"][0]["rgb_analysis"]["sample_count"] == 100
+
+
+@pytest.mark.asyncio
+async def test_live_drone_control_is_rejected(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "ready", "photo_count": 12,
+    })
+    _wire(monkeypatch, db, {
+        "mode": "live",
+        "command": "hold",
+        "confirmation": "SIMULATE",
+    })
+
+    response = await drone.simulate_control(
+        make_request("POST", "http://localhost/api/drone/missions/2/controls"),
+        object(), 2,
+    )
+
+    assert response.status == 403
+    assert db.drone_control_events == []
+
+
+@pytest.mark.asyncio
+async def test_simulated_drone_command_requires_confirmation_and_is_audited(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "ready", "photo_count": 12,
+    })
+    _wire(monkeypatch, db, {
+        "mode": "simulation",
+        "command": "emergency_stop",
+        "confirmation": "SIMULATE",
+    })
+
+    response = await drone.simulate_control(
+        make_request("POST", "http://localhost/api/drone/missions/2/controls"),
+        object(), 2,
+    )
+
+    result = json.loads(response.body)["data"]
+    assert response.status == 201
+    assert result["simulated"] is True
+    assert result["hardware_dispatched"] is False
+    assert db.drone_control_events[0]["command"] == "emergency_stop"
+
+
+@pytest.mark.asyncio
+async def test_telemetry_requires_valid_paired_coordinates(monkeypatch):
+    db = MissionDB()
+    db.missions.append({
+        "id": 2, "owner_id": 7, "farm_id": 3, "plot_id": None,
+        "name": "Survey", "status": "ready", "photo_count": 12,
+    })
+    _wire(monkeypatch, db, {
+        "source": "simulator",
+        "recorded_at": "2026-11-21T12:00:00Z",
+        "latitude": -1.2,
+        "battery_pct": 90,
+    })
+
+    response = await drone.add_telemetry(
+        make_request("POST", "http://localhost/api/drone/missions/2/telemetry"),
+        object(), 2,
+    )
+
+    assert response.status == 400
+    assert db.drone_telemetry == []
+
+
+def test_flight_brief_is_not_executable():
+    brief = drone.drone.planning_brief({
+        "platform": "mavlink",
+        "area_ha": 1.0,
+        "gsd_cm": 2.0,
+        "altitude_m": 60,
+        "overlap_pct": 75,
+    })
+
+    assert brief["platform"] == "mavlink"
+    assert brief["executable"] is False
+    assert brief["dispatch_enabled"] is False
+    assert "MAVLink mission" in brief["preflight_checks"][-1]

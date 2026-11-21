@@ -90,6 +90,10 @@ ROUTES = [
     ("POST",   r"^/api/drone/missions$", drone.create_mission),
     ("GET",    r"^/api/drone/missions/(\d+)$", drone.get_mission),
     ("POST",   r"^/api/drone/missions/(\d+)/assets$", drone.add_asset),
+    ("GET",    r"^/api/drone/missions/(\d+)/telemetry$", drone.list_telemetry),
+    ("POST",   r"^/api/drone/missions/(\d+)/telemetry$", drone.add_telemetry),
+    ("GET",    r"^/api/drone/missions/(\d+)/controls$", drone.list_control_events),
+    ("POST",   r"^/api/drone/missions/(\d+)/controls$", drone.simulate_control),
     # ---------------- MACHINERY ----------------
     ("GET",    r"^/api/machinery$", machinery.list_machinery),
     ("POST",   r"^/api/machinery$", machinery.create_machinery),
@@ -99,6 +103,8 @@ ROUTES = [
     ("GET",    r"^/api/machinery/(\d+)$", machinery.get_machinery),
     ("POST",   r"^/api/machinery/(\d+)/usage$", machinery.log_usage),
     ("POST",   r"^/api/machinery/(\d+)/service$", machinery.add_service),
+    ("GET",    r"^/api/machinery/(\d+)/controls$", machinery.list_control_events),
+    ("POST",   r"^/api/machinery/(\d+)/controls$", machinery.simulate_control),
     ("POST",   r"^/api/machinery/(\d+)/booking$", machinery.request_booking),
     # ---------------- ENTERPRISES ----------------
     ("GET", r"^/api/farms/(\d+)/enterprises$", enterprises.list_enterprises),

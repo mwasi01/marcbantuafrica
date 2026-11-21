@@ -306,11 +306,17 @@ const Api = {
     createDroneMission: (data) => api.post('/api/drone/missions', data),
     getDroneMission: (id) => api.get(`/api/drone/missions/${id}`),
     addDroneMissionAsset: (id, data) => api.post(`/api/drone/missions/${id}/assets`, data),
+    listDroneTelemetry: (id) => api.get(`/api/drone/missions/${id}/telemetry`),
+    addDroneTelemetry: (id, data) => api.post(`/api/drone/missions/${id}/telemetry`, data),
+    listDroneControls: (id) => api.get(`/api/drone/missions/${id}/controls`),
+    simulateDroneControl: (id, data) => api.post(`/api/drone/missions/${id}/controls`, data),
 
     // Machinery
     listMachinery: () => api.get('/api/machinery'),
     createMachinery: (data) => api.post('/api/machinery', data),
     getMachinery: (id) => api.get(`/api/machinery/${id}`),
+    listMachineryControls: (id) => api.get(`/api/machinery/${id}/controls`),
+    simulateMachineryControl: (id, data) => api.post(`/api/machinery/${id}/controls`, data),
     logMachineryUsage: (id, data) => api.post(`/api/machinery/${id}/usage`, data),
     addMachineryService: (id, data) => api.post(`/api/machinery/${id}/service`, data),
     machineryForHire: () => api.get('/api/machinery/hire'),

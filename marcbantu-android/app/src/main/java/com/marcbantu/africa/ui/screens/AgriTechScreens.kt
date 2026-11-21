@@ -1,5 +1,6 @@
 package com.marcbantu.africa.ui.screens
 
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,10 +24,12 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +70,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+private suspend fun analyzeRgbPhoto(context: android.content.Context, uri: Uri): JSONObject? =
+    withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+        val sampleSize = Integer.highestOneBit((maxDimension / 256).coerceAtLeast(1))
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: return@withContext null
+        try {
+            var total = 0.0
+            var green = 0
+            var samples = 0
+            for (y in 0 until bitmap.height) {
+                for (x in 0 until bitmap.width) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val red = android.graphics.Color.red(pixel).toDouble()
+                    val g = android.graphics.Color.green(pixel).toDouble()
+                    val blue = android.graphics.Color.blue(pixel).toDouble()
+                    val denominator = g + red - blue
+                    if (denominator <= 0.0) continue
+                    total += ((g - red) / denominator).coerceIn(-1.0, 1.0)
+                    if (g > red * 1.08 && g > blue * 1.08) green++
+                    samples++
+                }
+            }
+            if (samples == 0) null else JSONObject()
+                .put("method", "vari_rgb_v1")
+                .put("mean_vari", total / samples)
+                .put("green_fraction", green.toDouble() / samples)
+                .put("sample_count", samples)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
 @Composable
 fun DroneMissionsScreen() {
     val context = LocalContext.current
@@ -81,6 +122,7 @@ fun DroneMissionsScreen() {
     var areaHa by remember { mutableStateOf("") }
     var altitudeM by remember { mutableStateOf("") }
     var overlapPct by remember { mutableStateOf("75") }
+    var platform by remember { mutableStateOf("manual") }
     var notes by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var farmLoadFailed by remember { mutableStateOf(false) }
@@ -90,6 +132,29 @@ fun DroneMissionsScreen() {
     var uploadingMissionId by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var statusError by remember { mutableStateOf(false) }
+    var pendingPlan by remember { mutableStateOf<String?>(null) }
+
+    val planExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingPlan
+        pendingPlan = null
+        if (uri != null && content != null) {
+            scope.launch {
+                try {
+                    val written = withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { stream ->
+                            stream.write(content.toByteArray(Charsets.UTF_8))
+                            true
+                        } ?: false
+                    }
+                    status = if (written) "Non-executable planning brief exported." else "Could not write the planning brief."
+                    statusError = !written
+                } catch (e: Exception) {
+                    status = "Planning brief export failed: ${e.message ?: "storage error"}"
+                    statusError = true
+                }
+            }
+        }
+    }
 
     suspend fun refreshMissions() {
         val result = Api.get("/api/drone/missions", cache = false)
@@ -111,9 +176,12 @@ fun DroneMissionsScreen() {
                 uploadingMissionId = targetId
                 statusError = false
                 var uploaded = 0
+                var analysisUnavailable = 0
                 try {
                     for ((index, uri) in uris.withIndex()) {
                         status = "Uploading photo ${index + 1} of ${uris.size}…"
+                        val rgbAnalysis = runCatching { analyzeRgbPhoto(context, uri) }.getOrNull()
+                        if (rgbAnalysis == null) analysisUnavailable++
                         val file = Api.upload(
                             uri,
                             mapOf(
@@ -126,12 +194,18 @@ fun DroneMissionsScreen() {
                         val uploadId = file.obj?.i("id") ?: error("Upload did not return an ID.")
                         val attached = Api.post(
                             "/api/drone/missions/$targetId/assets",
-                            jsonOf("upload_id" to uploadId, "kind" to "photo"),
+                            jsonOf("upload_id" to uploadId, "kind" to "photo").apply {
+                                if (rgbAnalysis != null) put("rgb_analysis", rgbAnalysis)
+                            },
                         )
                         if (!attached.ok) error(attached.error ?: "Could not attach the uploaded photo.")
                         uploaded++
                     }
-                    status = "$uploaded photo(s) added."
+                    status = if (analysisUnavailable > 0) {
+                        "$uploaded photo(s) added; RGB estimate unavailable for $analysisUnavailable photo(s)."
+                    } else {
+                        "$uploaded photo(s) added with RGB greenness estimates."
+                    }
                     statusError = false
                 } catch (e: Exception) {
                     status = if (uploaded > 0) {
@@ -247,7 +321,7 @@ fun DroneMissionsScreen() {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Missions store flight details and imagery. This app does not connect to a flight controller or dispatch flights. Twelve photos mark a mission ready for processing; photogrammetry and crop-health analysis are not connected.",
+                            "Create a provider-neutral DJI/MAVLink planning brief, estimate RGB greenness from photos, and review read-only or simulated telemetry. No flight commands are sent. RGB estimates are not NDVI or a crop diagnosis.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -258,6 +332,12 @@ fun DroneMissionsScreen() {
                             listOf("" to "No plot selected") + plots.map { it.s("id") to it.s("name", default = "Plot") },
                             plotId,
                             { plotId = it },
+                        )
+                        Dropdown(
+                            "Planning profile",
+                            listOf("manual" to "Manual / generic", "dji" to "DJI planning brief", "mavlink" to "MAVLink planning brief"),
+                            platform,
+                            { platform = it },
                         )
                         if (plotsLoading) Text("Loading plots…", style = MaterialTheme.typography.labelSmall)
                         Field(missionName, { missionName = it }, "Mission name")
@@ -298,6 +378,7 @@ fun DroneMissionsScreen() {
                                             "area_ha" to area,
                                             "altitude_m" to altitude,
                                             "overlap_pct" to overlap,
+                                            "platform" to platform,
                                             "notes" to notes.trim(),
                                         )
                                         val result = Api.post("/api/drone/missions", body)
@@ -347,6 +428,19 @@ fun DroneMissionsScreen() {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     .onFailure { toast(context, "Could not open this product.") }
                             },
+                            onExportPlan = { target ->
+                                val planning = target.optJSONObject("planning") ?: JSONObject()
+                                pendingPlan = JSONObject()
+                                    .put("schema", "marcbantu-flight-planning-brief-v1")
+                                    .put("mission_id", target.opt("id"))
+                                    .put("name", target.s("name", default = "Drone survey"))
+                                    .put("planning", planning)
+                                    .put("executable", false)
+                                    .put("dispatch_enabled", false)
+                                    .put("notice", "Planning only. Not a DJI wayline, MAVLink mission, or control file.")
+                                    .toString(2)
+                                planExporter.launch("drone-plan-${target.s("id")}.json")
+                            },
                         )
                     }
                 }
@@ -361,7 +455,12 @@ private fun MissionCard(
     uploading: Boolean,
     onAddPhotos: () -> Unit,
     onOpenAsset: (String) -> Unit,
+    onExportPlan: (JSONObject) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var showSimulationConfirm by remember { mutableStateOf("") }
+    var simulationStatus by remember { mutableStateOf("") }
+    var telemetrySummary by remember { mutableStateOf("") }
     val assets = mission.optJSONArray("assets")?.let { array ->
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }.orEmpty()
@@ -403,6 +502,14 @@ private fun MissionCard(
             Spacer(Modifier.height(4.dp))
             Text(mission.s("notes"), style = MaterialTheme.typography.bodySmall, color = TextMuted)
         }
+        mission.optJSONObject("rgb_health")?.let { health ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "RGB greenness proxy ${health.optDouble("mean_vari", 0.0)} · ${health.optInt("photos_analyzed")} photo(s). Not NDVI or an agronomic diagnosis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+            )
+        }
         if (reasons.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(reasons.joinToString(". "), style = MaterialTheme.typography.bodySmall, color = TextMuted)
@@ -410,7 +517,7 @@ private fun MissionCard(
         if (mission.s("status") == "ready") {
             Spacer(Modifier.height(4.dp))
             Text(
-                "Photo minimum reached. This is readiness only; no photogrammetry or crop-health processor is connected.",
+                "Photo minimum reached. Mission readiness does not mean photogrammetry or calibrated multispectral analysis has run.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted,
             )
@@ -436,6 +543,53 @@ private fun MissionCard(
             }
         }
         Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { onExportPlan(mission) }) {
+            Text("Export planning brief (non-executable)")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val result = Api.post(
+                        "/api/drone/missions/${mission.i("id")}/telemetry",
+                        jsonOf(
+                            "source" to "simulator",
+                            "flight_state" to "simulated",
+                            "battery_pct" to 100,
+                            "speed_mps" to 0,
+                        ),
+                    )
+                    simulationStatus = if (result.ok) {
+                        "Simulated telemetry saved; no aircraft was contacted."
+                    } else result.error ?: "Could not save telemetry."
+                }
+            }) { Text("Add simulated telemetry") }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val telemetry = Api.get("/api/drone/missions/${mission.i("id")}/telemetry", cache = false)
+                    val controls = Api.get("/api/drone/missions/${mission.i("id")}/controls", cache = false)
+                    telemetrySummary = if (!telemetry.ok || !controls.ok) {
+                        telemetry.error ?: controls.error ?: "Could not load history."
+                    } else {
+                        val latest = telemetry.list().firstOrNull()
+                        val lastCommand = controls.list().firstOrNull()?.s("command")
+                        "Latest: ${latest?.s("source", default = "none") ?: "no telemetry"}; last simulated command: ${lastCommand ?: "none"}."
+                    }
+                }
+            }) { Text("Read telemetry/audit") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("hold", "return_to_home", "emergency_stop").forEach { command ->
+                OutlinedButton(onClick = { showSimulationConfirm = command }) {
+                    Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
+                }
+            }
+        }
+        if (simulationStatus.isNotBlank()) {
+            Text(simulationStatus, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        if (telemetrySummary.isNotBlank()) {
+            Text(telemetrySummary, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
         OutlinedButton(onClick = onAddPhotos, enabled = !uploading) {
             if (uploading) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -448,6 +602,28 @@ private fun MissionCard(
             }
         }
         Text("Image uploads are limited to 25 MB each.", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+    }
+    if (showSimulationConfirm.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { showSimulationConfirm = "" },
+            title = { Text("Simulation only") },
+            text = { Text("Confirm recording ${titleCase(showSimulationConfirm)} in the simulator. No aircraft or controller will be contacted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val command = showSimulationConfirm
+                    showSimulationConfirm = ""
+                    scope.launch {
+                        val result = Api.post(
+                            "/api/drone/missions/${mission.i("id")}/controls",
+                            jsonOf("mode" to "simulation", "command" to command, "confirmation" to "SIMULATE"),
+                        )
+                        simulationStatus = if (result.ok) "Simulation event saved; hardware dispatch is disabled."
+                        else result.error ?: "Could not record simulation event."
+                    }
+                }) { Text("Confirm simulation") }
+            },
+            dismissButton = { TextButton(onClick = { showSimulationConfirm = "" }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -474,6 +650,8 @@ fun FieldPlannerScreen() {
     var status by remember { mutableStateOf("") }
     var statusError by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
+    var pendingTractorCommand by remember { mutableStateOf("") }
+    var tractorControlStatus by remember { mutableStateOf("") }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val content = pendingExport
@@ -745,6 +923,7 @@ fun FieldPlannerScreen() {
                                                 .put("operator_confirmation_required", true)
                                                 .put("machine_control_file", false)
                                                 .put("notice", "Planning document only. Not transmitted to or executable by tractor software.")
+                                                .put("control_mode", "simulation_only")
                                             taskResult.obj?.let { task -> plan.put("farm_task_id", task.opt("id") ?: JSONObject.NULL) }
                                             pendingExport = plan.toString(2)
                                             saving = false
@@ -775,10 +954,39 @@ fun FieldPlannerScreen() {
                         Text("Machine integration status", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "The app saves plans only. Live tractor telemetry and OEM/ISOBUS command integration are not configured.",
+                            "Tractor controls below are simulation-only and audited. No OEM/ISOBUS adapter is connected, and real hardware command transmission is disabled.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (selectedMachine != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("start", "pause", "stop", "emergency_stop").forEach { command ->
+                                    OutlinedButton(onClick = { pendingTractorCommand = command }) {
+                                        Text(if (command == "emergency_stop") "Simulate E-stop" else "Simulate ${titleCase(command)}")
+                                    }
+                                }
+                            }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val result = Api.get(
+                                        "/api/machinery/${selectedMachine.i("id")}/controls",
+                                        cache = false,
+                                    )
+                                    tractorControlStatus = if (!result.ok) {
+                                        result.error ?: "Could not load command audit."
+                                    } else {
+                                        val last = result.list().firstOrNull()
+                                        if (last == null) "No simulated command events yet."
+                                        else "Last simulated command: ${last.s("command")} · ${last.s("created_at")}"
+                                    }
+                                }
+                            }) { Text("Read command audit") }
+                        } else {
+                            Text("Select a registered tractor to open its simulator.")
+                        }
+                        if (tractorControlStatus.isNotBlank()) {
+                            Text(tractorControlStatus, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                        }
                     }
                 }
             }
@@ -797,6 +1005,29 @@ fun FieldPlannerScreen() {
                 status = "Tractor registered."
                 statusError = false
             },
+        )
+    }
+    if (pendingTractorCommand.isNotBlank() && selectedMachine != null) {
+        AlertDialog(
+            onDismissRequest = { pendingTractorCommand = "" },
+            title = { Text("Simulation only") },
+            text = { Text("Confirm recording ${titleCase(pendingTractorCommand)} for ${selectedMachine.s("name", default = "this tractor")}. No tractor or OEM controller will be contacted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val command = pendingTractorCommand
+                    pendingTractorCommand = ""
+                    scope.launch {
+                        val result = Api.post(
+                            "/api/machinery/${selectedMachine.i("id")}/controls",
+                            jsonOf("mode" to "simulation", "command" to command, "confirmation" to "SIMULATE"),
+                        )
+                        tractorControlStatus = if (result.ok) {
+                            "Simulation event saved; hardware dispatch is disabled."
+                        } else result.error ?: "Could not record simulation event."
+                    }
+                }) { Text("Confirm simulation") }
+            },
+            dismissButton = { TextButton(onClick = { pendingTractorCommand = "" }) { Text("Cancel") } },
         )
     }
 }

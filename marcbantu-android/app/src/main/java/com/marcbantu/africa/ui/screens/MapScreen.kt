@@ -61,6 +61,7 @@ import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -127,6 +128,8 @@ fun MapScreen() {
     var style by remember { mutableStateOf<Style?>(null) }
     var mapLibre by remember { mutableStateOf<MapLibreMap?>(null) }
     var satelliteEnabled by remember { mutableStateOf(false) }
+    var rgbOverlayEnabled by remember { mutableStateOf(false) }
+    var rgbVigorByPlot by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     val satelliteDate = remember { recentSatelliteDate() }
 
     var plots by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -176,6 +179,23 @@ fun MapScreen() {
             val plotFeatures = plots.mapNotNull { featureOf(it.obj("geometry")) }
             s.getSourceAs<GeoJsonSource>("plots")
                 ?.setGeoJson(FeatureCollection.fromFeatures(plotFeatures))
+            val healthFeatures = plots.mapNotNull { plot ->
+                val value = rgbVigorByPlot[plot.i("id").toString()] ?: return@mapNotNull null
+                val feature = featureOf(plot.obj("geometry")) ?: return@mapNotNull null
+                feature.also {
+                    feature.addNumberProperty("rgbVigor", value)
+                }
+                feature to value
+            }
+            s.getSourceAs<GeoJsonSource>("health-low")
+                ?.setGeoJson(FeatureCollection.fromFeatures(healthFeatures.filter { it.second < 0.05 }.map { it.first }))
+            s.getSourceAs<GeoJsonSource>("health-mid")
+                ?.setGeoJson(FeatureCollection.fromFeatures(healthFeatures.filter {
+                    val vigor = it.second
+                    vigor >= 0.05 && vigor < 0.25
+                }.map { it.first }))
+            s.getSourceAs<GeoJsonSource>("health-high")
+                ?.setGeoJson(FeatureCollection.fromFeatures(healthFeatures.filter { it.second >= 0.25 }.map { it.first }))
             val d = draftFeature()
             s.getSourceAs<GeoJsonSource>("draft")
                 ?.setGeoJson(
@@ -190,6 +210,20 @@ fun MapScreen() {
         runCatching {
             s.addSource(GeoJsonSource("plots", FeatureCollection.fromFeatures(emptyList())))
             s.addLayer(FillLayer("plots-fill", "plots").withProperties(fillColor("#1A3C2E"), fillOpacity(0.18f)))
+            listOf(
+                Triple("health-low", "#C0392B", "health-low-fill"),
+                Triple("health-mid", "#E3B341", "health-mid-fill"),
+                Triple("health-high", "#2F855A", "health-high-fill"),
+            ).forEach { (sourceId, color, layerId) ->
+                s.addSource(GeoJsonSource(sourceId, FeatureCollection.fromFeatures(emptyList())))
+                s.addLayer(
+                    FillLayer(layerId, sourceId).withProperties(
+                        fillColor(color),
+                        fillOpacity(0.42f),
+                        visibility(if (rgbOverlayEnabled) "visible" else "none"),
+                    ),
+                )
+            }
             s.addLayer(LineLayer("plots-line", "plots").withProperties(lineColor("#1A3C2E"), lineWidth(2f)))
 
             s.addSource(GeoJsonSource("draft", FeatureCollection.fromFeatures(emptyList())))
@@ -254,6 +288,22 @@ fun MapScreen() {
             return
         }
         plots = r.list("plots").ifEmpty { r.list("items") }
+        val missionResult = Api.get(
+            "/api/drone/missions",
+            params = mapOf("farm_id" to selectedFarmId),
+            cache = false,
+        )
+        if (missionResult.ok) {
+            val scoreLists = mutableMapOf<String, MutableList<Double>>()
+            missionResult.list().forEach { mission ->
+                val score = mission.obj("rgb_health")?.optDouble("mean_vari") ?: return@forEach
+                val plotId = mission.i("plot_id").toString()
+                if (plotId != "0") scoreLists.getOrPut(plotId) { mutableListOf() }.add(score)
+            }
+            rgbVigorByPlot = scoreLists.mapValues { (_, values) -> values.average() }
+        } else {
+            rgbVigorByPlot = emptyMap()
+        }
         selectedPlot = plots.firstOrNull()
         draft.clear()
         selectedPlot?.obj("geometry")?.let { geom ->
@@ -351,8 +401,22 @@ fun MapScreen() {
                             label = { Text("Satellite") },
                         )
                     }
+                    FilterChip(
+                        selected = rgbOverlayEnabled,
+                        onClick = {
+                            rgbOverlayEnabled = !rgbOverlayEnabled
+                            listOf("health-low-fill", "health-mid-fill", "health-high-fill").forEach { id ->
+                                style?.getLayer(id)?.setProperties(
+                                    visibility(if (rgbOverlayEnabled) "visible" else "none"),
+                                )
+                            }
+                        },
+                        label = { Text("RGB photo overlay") },
+                    )
                     Text(
-                        if (satelliteEnabled) {
+                        if (rgbOverlayEnabled) {
+                            "Plot tint is an RGB greenness proxy from uploaded photos, not NDVI or diagnosis."
+                        } else if (satelliteEnabled) {
                             "NASA Terra MODIS, $satelliteDate · about 250 m resolution; delayed and not live."
                         } else {
                             "Street tiles by OpenStreetMap contributors."

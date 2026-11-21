@@ -13,8 +13,8 @@ android {
         applicationId = "com.marcbantu.africa"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         // Production API (Cloudflare Worker). Override per build type if needed.
         buildConfigField("String", "API_BASE", "\"https://api.marcbantuafrica.com\"")

@@ -14,8 +14,8 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 | Market | Nearest markets by GPS, all prices with crop search and 7-day trend, sales tracking |
 | Farms | Add farms with a GPS location, choose the active farm |
 | Farm map | Capture plot boundaries and switch between street tiles and NASA Terra MODIS satellite imagery |
-| Drone missions | Record mission details, upload flight photos, and track photo readiness |
-| Tractor work planner | Register tractors, save farm tasks, and export operator-reviewed JSON plans |
+| Drone missions | Record missions, upload photos, estimate RGB greenness, export DJI/MAVLink planning briefs, and review simulated controls/read-only telemetry |
+| Tractor work planner | Register tractors, save and export operator-reviewed plans, and test simulation-only commands |
 | Records | Log farm activity, filter by type, **works offline** |
 | Money | Income/expense dashboard, 6-month chart, top expenses, M-Pesa reference, **works offline** |
 | Tasks | To do / in progress / overdue / done, one-tap complete |
@@ -30,7 +30,10 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 - **Offline-first**: every screen you have opened is saved on the phone and shown when you lose signal.
   New records, transactions, tasks, sales and scouting reports made while offline are queued and synced automatically when the network returns.
 - Native GPS, camera, photo picker, share sheet and HLS video player.
-- Satellite tiles are a delayed NASA Terra MODIS daily product (~250 m), not live or parcel-resolution imagery. Drone image processing and direct drone/tractor control are not connected.
+- Satellite tiles are a delayed NASA Terra MODIS daily product (~250 m), not live or parcel-resolution imagery.
+- Drone photo analysis is a coarse RGB VARI greenness proxy only. It is not NDVI, calibrated multispectral processing, or an agronomic diagnosis; plot overlays show plot-wide averages, not spatial crop maps.
+- DJI/MAVLink planning briefs are provider-labelled JSON planning documents, not executable flight plans. Telemetry is read-only/imported or simulated.
+- Drone and tractor command controls are simulation-only, require explicit confirmation, and are audited. The API rejects live mode; no real hardware command transmission, flight-controller, OEM, or ISOBUS adapter is enabled.
 - Tractor plans are saved as tasks and can be exported for operator review; they are not machine control files.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 

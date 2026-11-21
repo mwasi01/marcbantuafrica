@@ -181,6 +181,11 @@
                             <option value="street">Street map</option>
                             <option value="satellite">Satellite imagery</option>
                         </select>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+                            <input id="rgb-overlay-toggle" type="checkbox">
+                            RGB photo overlay
+                        </label>
+                        <span id="rgb-overlay-status" style="font-size:12px;color:#6b7c72"></span>
                         <button class="btn-secondary" id="locate-btn"><i class="fas fa-location-crosshairs"></i> My location</button>
                         <button class="btn-secondary" id="fit-btn"><i class="fas fa-expand"></i> Fit plots</button>
                         <button class="btn-secondary" id="offline-btn"><i class="fas fa-download"></i> Offline map</button>

@@ -8,6 +8,8 @@ flyable-complete, when may it be queued, what may be recorded as a product.
 Photogrammetry itself happens elsewhere (ODM on a compute node); this module
 is the contract around it.
 """
+import json
+import math
 
 # Minimum photos before a mission can be handed to ODM. Below this,
 # structure-from-motion has nothing to reconstruct.
@@ -28,6 +30,66 @@ TRANSITIONS = {
 
 PRODUCT_KINDS = {"orthomosaic", "dsm", "pointcloud", "tiles", "report"}
 PHOTO_KIND = "photo"
+PLATFORMS = {"manual", "dji", "mavlink"}
+SIMULATED_DRONE_COMMANDS = {
+    "hold", "resume", "return_to_home", "land", "emergency_stop",
+}
+
+
+def validate_rgb_analysis(value: dict) -> dict:
+    """Validate a low-resolution RGB greenness proxy, not a crop diagnosis."""
+    if not isinstance(value, dict) or value.get("method") != "vari_rgb_v1":
+        raise ValueError("RGB analysis must use method vari_rgb_v1")
+    try:
+        mean_vari = float(value["mean_vari"])
+        green_fraction = float(value["green_fraction"])
+        sample_count = int(value["sample_count"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("RGB analysis values are incomplete or invalid")
+    if not math.isfinite(mean_vari) or not -1 <= mean_vari <= 1:
+        raise ValueError("mean_vari must be between -1 and 1")
+    if not math.isfinite(green_fraction) or not 0 <= green_fraction <= 1:
+        raise ValueError("green_fraction must be between 0 and 1")
+    if not 1 <= sample_count <= 262144:
+        raise ValueError("sample_count must be between 1 and 262144")
+    return {
+        "method": "vari_rgb_v1",
+        "mean_vari": round(mean_vari, 4),
+        "green_fraction": round(green_fraction, 4),
+        "sample_count": sample_count,
+        "label": "RGB greenness estimate; not NDVI or an agronomic diagnosis",
+    }
+
+
+def asset_rgb_analysis(asset: dict) -> dict | None:
+    meta = asset.get("meta_json")
+    if not meta:
+        return None
+    try:
+        decoded = json.loads(meta) if isinstance(meta, str) else meta
+        analysis = decoded.get("rgb_analysis") if isinstance(decoded, dict) else None
+        return validate_rgb_analysis(analysis) if analysis else None
+    except (TypeError, ValueError):
+        return None
+
+
+def aggregate_rgb_health(assets) -> dict | None:
+    """Summarize available RGB proxies; never label them NDVI or diagnosis."""
+    samples = [
+        analysis for analysis in (asset_rgb_analysis(a) for a in assets or [])
+        if analysis is not None
+    ]
+    if not samples:
+        return None
+    count = sum(item["sample_count"] for item in samples)
+    return {
+        "method": "vari_rgb_v1",
+        "mean_vari": round(sum(item["mean_vari"] * item["sample_count"] for item in samples) / count, 4),
+        "green_fraction": round(sum(item["green_fraction"] * item["sample_count"] for item in samples) / count, 4),
+        "photos_analyzed": len(samples),
+        "sample_count": count,
+        "label": "RGB greenness estimate; not NDVI or an agronomic diagnosis",
+    }
 
 
 def can_transition(current: str, target: str) -> bool:
@@ -115,8 +177,37 @@ def summarise(mission: dict, assets=None) -> dict:
     out["has_orthomosaic"] = bool(by_kind.get("orthomosaic"))
     out["has_dsm"] = bool(by_kind.get("dsm"))
     out["assets_by_kind"] = {k: len(v) for k, v in by_kind.items()}
+    out["rgb_health"] = aggregate_rgb_health(assets)
 
     status = (out.get("status") or "").strip()
     if status == "done" and not out["has_orthomosaic"]:
         out["warning"] = "Mission is marked done but no orthomosaic was recorded"
     return out
+
+
+def planning_brief(mission: dict) -> dict:
+    """Return a provider-labelled, non-executable flight planning brief."""
+    platform = (mission.get("platform") or "manual").strip().lower()
+    if platform not in PLATFORMS:
+        platform = "manual"
+    area = mission.get("area_ha")
+    gsd = mission.get("gsd_cm")
+    estimate = flight_estimate(area, gsd, mission.get("overlap_pct")) if area and gsd else None
+    return {
+        "platform": platform,
+        "status": "planning_only",
+        "executable": False,
+        "dispatch_enabled": False,
+        "estimate": estimate,
+        "parameters": {
+            "area_ha": area,
+            "altitude_m": mission.get("altitude_m"),
+            "gsd_cm": gsd,
+            "overlap_pct": mission.get("overlap_pct"),
+        },
+        "preflight_checks": [
+            "Pilot confirms airspace, local rules, weather, and landowner permission.",
+            "Pilot independently validates the survey and flight envelope in the vendor app.",
+            "This brief is not a DJI wayline, MAVLink mission, or vehicle command file.",
+        ],
+    }

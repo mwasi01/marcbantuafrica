@@ -453,3 +453,66 @@ async def respond_booking(request, env, booking_id: int):
     })
 
     return success_response({"id": booking_id, "status": action}, message=f"Booking {action}")
+
+
+async def list_control_events(request, env, machine_id: int):
+    """GET /api/machinery/:id/controls — simulation audit history only."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    if not await _owned(db, machine_id, user["id"]):
+        return error_response("Machine not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    rows = await db.query(
+        """SELECT id, mode, command, result, created_at FROM tractor_control_events
+           WHERE machinery_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 50""",
+        [machine_id, user["id"]],
+    )
+    return success_response(rows or [])
+
+
+async def simulate_control(request, env, machine_id: int):
+    """Simulation-only tractor command adapter; never talks to a real machine."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    machine = await _owned(db, machine_id, user["id"])
+    if not machine:
+        return error_response("Machine not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    data = await parse_json(request)
+    command = str(data.get("command") or "").strip().lower()
+    allowed = {"start", "pause", "stop", "emergency_stop"}
+    if data.get("mode") != "simulation":
+        return error_response("Only simulation mode is available; live control is disabled",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.FORBIDDEN)
+    if command not in allowed:
+        return error_response("Unsupported tractor simulation command",
+                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+    if data.get("confirmation") != "SIMULATE":
+        return error_response("Type SIMULATE to confirm this non-hardware action",
+                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+    recent = await db.query_one(
+        """SELECT COUNT(*) AS n FROM tractor_control_events
+           WHERE machinery_id = ? AND owner_id = ? AND created_at >= datetime('now', '-1 minute')""",
+        [machine_id, user["id"]],
+    )
+    if int((recent or {}).get("n") or 0) >= 10:
+        return error_response("Simulation command rate limit reached; try again in a minute",
+                              status=HTTP.TOO_MANY_REQUESTS, code=ErrorCode.RATE_LIMITED)
+    result = json.dumps({
+        "simulated": True,
+        "hardware_dispatched": False,
+        "machine_name": machine.get("name"),
+        "state": "emergency_stopped" if command == "emergency_stop" else command,
+        "notice": "Simulation only; no tractor or OEM controller was contacted.",
+    })
+    event_id = await db.insert("tractor_control_events", {
+        "machinery_id": machine_id, "owner_id": user["id"], "mode": "simulation",
+        "command": command, "confirmation": "SIMULATE", "result": result,
+    })
+    return success_response({
+        "id": event_id, "mode": "simulation", "command": command,
+        "simulated": True, "hardware_dispatched": False,
+        "notice": "Simulation only; no tractor or OEM controller was contacted.",
+    }, message="Simulated command recorded", status=HTTP.CREATED)

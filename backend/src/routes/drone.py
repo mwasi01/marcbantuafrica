@@ -6,6 +6,8 @@ and crop analysis remain external processing jobs; this API does not claim
 that a mission has been processed.
 """
 import json
+import math
+from datetime import datetime
 
 from constants import ErrorCode, HTTP
 from db import DB
@@ -51,12 +53,14 @@ async def _mission_with_assets(db: DB, mission: dict) -> dict:
     assets = assets or []
     for asset in assets:
         asset["url"] = _file_url(asset["file_key"])
+        asset["rgb_analysis"] = drone.asset_rgb_analysis(asset)
 
     out = drone.summarise(mission, assets)
     ready, reasons = drone.check_ready(
         out.get("photo_count"), out.get("overlap_pct")
     )
     out["readiness"] = {"ready": ready, "reasons": reasons}
+    out["planning"] = drone.planning_brief(out)
     out["assets"] = assets
     return out
 
@@ -155,6 +159,11 @@ async def create_mission(request, env):
         return error_response("overlap_pct must be between 0 and 100", status=HTTP.BAD_REQUEST,
                               code=ErrorCode.VALIDATION_ERROR)
 
+    platform = str(data.get("platform") or "manual").strip().lower()
+    if platform not in drone.PLATFORMS:
+        return error_response("platform must be manual, dji, or mavlink",
+                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+
     mission_id = await db.insert("drone_missions", {
         "owner_id": user["id"],
         "farm_id": farm_id,
@@ -168,6 +177,7 @@ async def create_mission(request, env):
         "altitude_m": altitude_m,
         "gsd_cm": drone.gsd_from_altitude(altitude_m) if altitude_m else None,
         "overlap_pct": overlap_pct,
+        "platform": platform,
         "notes": str(data.get("notes") or "")[:2000] or None,
         "updated_at": now_iso(),
     })
@@ -237,13 +247,27 @@ async def add_asset(request, env, mission_id: int):
         return error_response("This file is already attached to the mission",
                               status=HTTP.CONFLICT, code=ErrorCode.CONFLICT)
 
+    rgb_analysis = data.get("rgb_analysis")
+    if rgb_analysis is not None:
+        try:
+            rgb_analysis = drone.validate_rgb_analysis(rgb_analysis)
+        except ValueError as exc:
+            return error_response(str(exc), status=HTTP.BAD_REQUEST,
+                                  code=ErrorCode.VALIDATION_ERROR)
+        if kind != drone.PHOTO_KIND:
+            return error_response("RGB analysis may only be attached to a photo",
+                                  status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+
     await db.insert("drone_assets", {
         "mission_id": mission_id,
         "kind": kind,
         "file_key": upload["file_key"],
         "file_size": upload.get("file_size"),
         "mime": mime,
-        "meta_json": json.dumps({"upload_id": upload_id}),
+        "meta_json": json.dumps({
+            "upload_id": upload_id,
+            **({"rgb_analysis": rgb_analysis} if rgb_analysis else {}),
+        }),
     })
     photo_count = await db.query_one(
         "SELECT COUNT(*) AS n FROM drone_assets WHERE mission_id = ? AND kind = ?",
@@ -262,3 +286,147 @@ async def add_asset(request, env, mission_id: int):
         message="Drone asset attached",
         status=HTTP.CREATED,
     )
+
+
+async def list_telemetry(request, env, mission_id: int):
+    """GET /api/drone/missions/:id/telemetry — read-only flight observations."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    mission = await _owned_mission(db, mission_id, user["id"])
+    if not mission:
+        return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    rows = await db.query(
+        """SELECT id, source, recorded_at, latitude, longitude, altitude_m,
+                  speed_mps, battery_pct, flight_state
+           FROM drone_telemetry WHERE mission_id = ? AND owner_id = ?
+           ORDER BY recorded_at DESC, id DESC LIMIT 100""",
+        [mission_id, user["id"]],
+    )
+    return success_response(rows or [])
+
+
+async def add_telemetry(request, env, mission_id: int):
+    """POST /api/drone/missions/:id/telemetry — import or simulate a sample."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    mission = await _owned_mission(db, mission_id, user["id"])
+    if not mission:
+        return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+
+    data = await parse_json(request)
+    source = str(data.get("source") or "manual").strip().lower()
+    if source not in {"manual", "simulator", "dji_log_import", "mavlink_log_import"}:
+        return error_response("Unsupported telemetry source", status=HTTP.BAD_REQUEST,
+                              code=ErrorCode.VALIDATION_ERROR)
+    recorded_at = str(data.get("recorded_at") or now_iso()).strip()
+    if not recorded_at or len(recorded_at) > 40:
+        return error_response("recorded_at must be an ISO timestamp", status=HTTP.BAD_REQUEST,
+                              code=ErrorCode.VALIDATION_ERROR)
+    try:
+        datetime.fromisoformat(recorded_at.replace("Z", "+00:00"))
+    except ValueError:
+        return error_response("recorded_at must be an ISO timestamp", status=HTTP.BAD_REQUEST,
+                              code=ErrorCode.VALIDATION_ERROR)
+
+    values = {}
+    ranges = {
+        "latitude": (-90, 90), "longitude": (-180, 180),
+        "altitude_m": (-1000, 100000), "speed_mps": (0, 500),
+        "battery_pct": (0, 100),
+    }
+    for key, (minimum, maximum) in ranges.items():
+        raw = data.get(key)
+        if raw in (None, ""):
+            values[key] = None
+            continue
+        number = to_float(raw, None)
+        if number is None or not math.isfinite(number) or not minimum <= number <= maximum:
+            return error_response(f"{key} is outside the supported range",
+                                  status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+        values[key] = number
+    if (values["latitude"] is None) != (values["longitude"] is None):
+        return error_response("latitude and longitude must be provided together",
+                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+    recent = await db.query_one(
+        """SELECT COUNT(*) AS n FROM drone_telemetry
+           WHERE mission_id = ? AND owner_id = ? AND created_at >= datetime('now', '-1 minute')""",
+        [mission_id, user["id"]],
+    )
+    if int((recent or {}).get("n") or 0) >= 30:
+        return error_response("Telemetry rate limit reached; try again in a minute",
+                              status=HTTP.TOO_MANY_REQUESTS, code=ErrorCode.RATE_LIMITED)
+    state = str(data.get("flight_state") or "unknown").strip().lower()
+    if len(state) > 40:
+        return error_response("flight_state is too long", status=HTTP.BAD_REQUEST,
+                              code=ErrorCode.VALIDATION_ERROR)
+    telemetry_id = await db.insert("drone_telemetry", {
+        "mission_id": mission_id, "owner_id": user["id"], "source": source,
+        "recorded_at": recorded_at, **values, "flight_state": state,
+    })
+    return success_response({
+        "id": telemetry_id, "mission_id": mission_id, "source": source,
+        "recorded_at": recorded_at, **values, "flight_state": state,
+    }, message="Telemetry sample recorded (read-only)", status=HTTP.CREATED)
+
+
+async def list_control_events(request, env, mission_id: int):
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    if not await _owned_mission(db, mission_id, user["id"]):
+        return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    rows = await db.query(
+        """SELECT id, mode, command, result, created_at FROM drone_control_events
+           WHERE mission_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 50""",
+        [mission_id, user["id"]],
+    )
+    return success_response(rows or [])
+
+
+async def simulate_control(request, env, mission_id: int):
+    """Simulation-only control adapter. This function never dispatches hardware commands."""
+    user, err = require_auth(request, env)
+    if err:
+        return err
+    db = DB(env)
+    if not await _owned_mission(db, mission_id, user["id"]):
+        return error_response("Mission not found", status=HTTP.NOT_FOUND, code=ErrorCode.NOT_FOUND)
+    data = await parse_json(request)
+    command = str(data.get("command") or "").strip().lower()
+    if data.get("mode") != "simulation":
+        return error_response("Only simulation mode is available; live control is disabled",
+                              status=HTTP.FORBIDDEN, code=ErrorCode.FORBIDDEN)
+    if command not in drone.SIMULATED_DRONE_COMMANDS:
+        return error_response("Unsupported simulation command", status=HTTP.BAD_REQUEST,
+                              code=ErrorCode.VALIDATION_ERROR)
+    if data.get("confirmation") != "SIMULATE":
+        return error_response("Type SIMULATE to confirm this non-hardware action",
+                              status=HTTP.BAD_REQUEST, code=ErrorCode.VALIDATION_ERROR)
+    recent = await db.query_one(
+        """SELECT COUNT(*) AS n FROM drone_control_events
+           WHERE mission_id = ? AND owner_id = ? AND created_at >= datetime('now', '-1 minute')""",
+        [mission_id, user["id"]],
+    )
+    if int((recent or {}).get("n") or 0) >= 10:
+        return error_response("Simulation command rate limit reached; try again in a minute",
+                              status=HTTP.TOO_MANY_REQUESTS, code=ErrorCode.RATE_LIMITED)
+    result = json.dumps({
+        "simulated": True,
+        "hardware_dispatched": False,
+        "state": "emergency_stopped" if command == "emergency_stop" else command,
+        "notice": "Simulation only; no drone or flight controller was contacted.",
+    })
+    event_id = await db.insert("drone_control_events", {
+        "mission_id": mission_id, "owner_id": user["id"], "mode": "simulation",
+        "command": command, "confirmation": "SIMULATE", "result": result,
+    })
+    return success_response({
+        "id": event_id, "mode": "simulation", "command": command,
+        "simulated": True, "hardware_dispatched": False,
+        "notice": "Simulation only; no drone or flight controller was contacted.",
+    }, message="Simulated command recorded", status=HTTP.CREATED)
