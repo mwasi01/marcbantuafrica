@@ -14,8 +14,8 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 | Market | Nearest markets by GPS, all prices with crop search and 7-day trend, sales tracking |
 | Farms | Add farms with a GPS location, choose the active farm |
 | Farm map | Capture plot boundaries and switch between street tiles and NASA Terra MODIS satellite imagery |
-| Drone missions | Record missions, upload photos, estimate RGB greenness, export DJI/MAVLink planning briefs, and review simulated controls/read-only telemetry |
-| Tractor work planner | Register tractors, save and export operator-reviewed plans, and test simulation-only commands |
+| Drone missions | Record missions, upload photos, estimate RGB greenness, export DJI/MAVLink planning briefs, and review live read-only DJI telemetry plus simulated/imported data |
+| Tractor work planner | Register tractors, save and export operator-reviewed plans, view a read-only ISOBUS monitor stub, and test simulation-only commands |
 | Records | Log farm activity, filter by type, **works offline** |
 | Money | Income/expense dashboard, 6-month chart, top expenses, M-Pesa reference, **works offline** |
 | Tasks | To do / in progress / overdue / done, one-tap complete |
@@ -32,8 +32,8 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 - Native GPS, camera, photo picker, share sheet and HLS video player.
 - Satellite tiles are a delayed NASA Terra MODIS daily product (~250 m), not live or parcel-resolution imagery.
 - Drone photo analysis is a coarse RGB VARI greenness proxy only. It is not NDVI, calibrated multispectral processing, or an agronomic diagnosis; plot overlays show plot-wide averages, not spatial crop maps.
-- DJI/MAVLink planning briefs are provider-labelled JSON planning documents, not executable flight plans. Telemetry is read-only/imported or simulated.
-- The internal drone and tractor state simulators and imported telemetry/audits require Pro or Business. Simulator actions require confirmation and are audited; the API enforces the tier and rejects live mode. Drone logs can be imported as JSON arrays or `{ "samples": [...] }` (up to 30 samples per file). Imported telemetry is recorded flight data, not a live feed. No real hardware, flight-controller, OEM, or ISOBUS command adapter is enabled.
+- DJI/MAVLink planning briefs are provider-labelled JSON planning documents, not executable flight plans. Initial MSDK targets are Matrice 30T + RC Plus and Matrice 350 RTK + RC Plus, which are listed as supported by the checked-in V5.20.1 SDK reference. Aircraft/controller connection, GPS, battery, flight mode, waypoint mission state, altitude, heading, and camera recording status are read-only and require the DJI SDK App Key plus supported connected hardware; imported telemetry and simulation remain separate.
+- The internal drone and tractor state simulators, imported telemetry/audits, and ISOBUS monitor require Pro or Business. Simulator actions require confirmation and are audited; the API enforces the tier and rejects live mode. Drone logs can be imported as JSON arrays or `{ "samples": [...] }` (up to 30 samples per file). Imported telemetry is recorded flight data, not a live feed. DJI MSDK provides read-only aircraft status when a valid App Key and supported aircraft are configured. The ISOBUS monitor currently exposes a receive-only adapter interface and counts only PGN identifiers confirmed in the checked-in AgIsoStack++ reference; it does not decode signal values or connect to a CAN device. No tractor CAN transport, actuator control, or command transmission is enabled.
 - Tractor plans are saved as tasks and can be exported for operator review; they are not machine control files.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 
@@ -56,6 +56,7 @@ Before publishing to Google Play, create your own keystore and add a `signingCon
 - API base URL: `buildConfigField("String", "API_BASE", …)` in `app/build.gradle.kts`.
   For a local wrangler dev server from the emulator, use `http://10.0.2.2:8787` (cleartext is already allowed for that host).
 - Package id: `com.marcbantu.africa` (debug builds use `com.marcbantu.africa.debug`, so both can be installed side by side).
+- DJI MSDK V5.20.1: configure `DJI_API_KEY` and `DJI_DEBUG_API_KEY` in your user Gradle properties or environment, not in source control. The release key must match `com.marcbantu.africa` and its signing certificate; the debug key must match `com.marcbantu.africa.debug` and the debug signing certificate. Registration and live status cannot be verified without the correctly bound key and supported DJI hardware. The current release signing setup uses the debug key and must be replaced before publishing.
 
 ## Code layout
 

@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.marcbantu.africa.BuildConfig
 import com.marcbantu.africa.data.Api
 import com.marcbantu.africa.data.jsonOf
 import com.marcbantu.africa.data.i
@@ -52,6 +54,9 @@ import com.marcbantu.africa.data.s
 import com.marcbantu.africa.data.shortDate
 import com.marcbantu.africa.data.titleCase
 import com.marcbantu.africa.data.todayIso
+import com.marcbantu.africa.drone.DjiSdkRuntime
+import com.marcbantu.africa.drone.DjiTelemetryState
+import com.marcbantu.africa.tractor.IsobusPgn
 import com.marcbantu.africa.ui.AppCard
 import com.marcbantu.africa.ui.AppScaffold
 import com.marcbantu.africa.ui.DateField
@@ -232,6 +237,7 @@ fun DroneMissionsScreen() {
         premiumAgriTech = subscription.ok &&
             subscription.obj?.optJSONObject("features")?.optBoolean("advanced_agritech", false) == true
         premiumAccessError = if (subscription.ok) "" else subscription.error ?: "Could not verify premium feature access."
+        if (premiumAgriTech) DjiSdkRuntime.initialize(context, BuildConfig.DJI_API_KEY)
         val farmResult = Api.get("/api/farms", cache = false)
         if (farmResult.ok) {
             farms = farmResult.list("farms")
@@ -288,6 +294,7 @@ fun DroneMissionsScreen() {
             }
         } else if (farms.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(pad).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DjiLiveStatusCard(premiumAgriTech, premiumAccessError)
                 if (farmLoadFailed) {
                     Text(status, color = MaterialTheme.colorScheme.error)
                     OutlinedButton(onClick = {
@@ -328,7 +335,7 @@ fun DroneMissionsScreen() {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Create non-executable DJI/MAVLink planning briefs and estimate RGB greenness from photos. Pro and Business include an internal flight-state simulator and read-only imported logs; no live aircraft connection is configured. RGB estimates are not NDVI or a crop diagnosis.",
+                            "Create non-executable DJI/MAVLink planning briefs and estimate RGB greenness from photos. Pro and Business include live read-only DJI telemetry, an internal flight-state simulator, and imported logs. RGB estimates are not NDVI or a crop diagnosis.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -408,6 +415,7 @@ fun DroneMissionsScreen() {
                         }
                     }
                 }
+                item { DjiLiveStatusCard(premiumAgriTech, premiumAccessError) }
                 item {
                     Text("Your missions", style = MaterialTheme.typography.titleLarge)
                     if (status.isNotBlank()) {
@@ -456,6 +464,118 @@ fun DroneMissionsScreen() {
             }
         }
     }
+}
+
+@Composable
+private fun IsobusReadOnlyTelemetryCard(premiumAgriTech: Boolean, premiumAccessError: String) {
+    val telemetry by com.marcbantu.africa.tractor.IsobusTelemetryRuntime.state.collectAsState()
+    AppCard {
+        Text("ISOBUS read-only monitor", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        when {
+            !premiumAgriTech && premiumAccessError.isNotBlank() -> {
+                Text(premiumAccessError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            !premiumAgriTech -> {
+                Text("Advanced machinery telemetry is available with Pro or Business.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> {
+                Text("Adapter: ${telemetry.adapterName ?: "Not configured"}")
+                Text("Connection: ${if (telemetry.adapterConnected) "Connected" else "Disconnected"}")
+                Text(telemetry.adapterMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                IsobusPgn.entries.forEach { pgn ->
+                    Text("${pgn.label}: ${telemetry.frameCounts[pgn] ?: 0} frames")
+                }
+                Text(
+                    "Only verified PGN identifiers are counted. Signal values are not decoded; no raw frames are stored or transmitted.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DjiLiveStatusCard(premiumAgriTech: Boolean, premiumAccessError: String) {
+    val state by DjiSdkRuntime.state.collectAsState()
+    AppCard {
+        Text("DJI live aircraft status", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+
+        when {
+            !premiumAgriTech && premiumAccessError.isNotBlank() -> {
+                Text(premiumAccessError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            !premiumAgriTech -> {
+                Text("Live aircraft telemetry is available with Pro or Business.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            !state.keyConfigured -> {
+                Text(
+                    "DJI SDK App Key is not configured. Add DJI_API_KEY for release or DJI_DEBUG_API_KEY for the debug package.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            state.registrationError != null -> {
+                Text("DJI registration failed: ${state.registrationError}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = DjiSdkRuntime::retryRegistration) { Text("Retry registration") }
+            }
+            state.registering || state.initializing -> {
+                Text(if (state.registering) "Registering with DJI…" else "Initializing DJI SDK…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            !state.registered -> {
+                Text("Waiting for DJI SDK registration.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> {
+                Text("Remote controller: ${connectionStatus(state.remoteControllerConnected)}")
+                Text("Aircraft: ${if (state.connected) state.aircraftModel ?: "Connected (model unavailable)" else "Disconnected"}")
+                if (state.connected) {
+                    Spacer(Modifier.height(4.dp))
+                    DjiTelemetryDetails(state)
+                } else {
+                    Text("Connect a supported aircraft to receive telemetry.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Read-only status only. Flight and tractor command transmission are not available.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+private fun connectionStatus(connected: Boolean?): String = when (connected) {
+    true -> "Connected"
+    false -> "Disconnected"
+    null -> "Not detected"
+}
+
+@Composable
+private fun DjiTelemetryDetails(state: DjiTelemetryState) {
+    val coordinates = if (state.latitude != null && state.longitude != null) {
+        String.format(java.util.Locale.US, "%.6f, %.6f", state.latitude, state.longitude)
+    } else {
+        "Unavailable"
+    }
+    val altitude = state.altitudeMeters?.let { String.format(java.util.Locale.US, "%.1f m", it) } ?: "Unavailable"
+    val heading = state.headingDegrees?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "Unavailable"
+    val battery = state.batteryPercent?.let { "$it%" } ?: "Unavailable"
+    val video = state.recordingVideo?.let { if (it) "Recording" else "Not recording" } ?: "Unavailable"
+
+    Text("Live aircraft telemetry", color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(4.dp))
+    Text("GPS: $coordinates")
+    Text("Battery: $battery")
+    Text("Flight mode: ${state.flightMode ?: "Unavailable"}")
+    Text("Mission state: Not monitored")
+    Text("Altitude: $altitude")
+    Text("Heading: $heading")
+    Text("Camera video: $video")
 }
 
 @Composable
@@ -1021,6 +1141,7 @@ fun FieldPlannerScreen() {
                         }
                     }
                 }
+                item { IsobusReadOnlyTelemetryCard(premiumAgriTech, premiumAccessError) }
                 item {
                     AppCard {
                         Text("Machine integration status", style = MaterialTheme.typography.titleSmall)
