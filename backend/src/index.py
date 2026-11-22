@@ -1,5 +1,5 @@
-"""
-Marcbantu Africa — Main API Router.
+﻿"""
+Marcbantu Africa â€” Main API Router.
 Entry point for Cloudflare Workers (Python).
 """
 
@@ -65,6 +65,9 @@ ROUTES = [
     ("GET", r"^/api/farmers/preferences$", farmers.get_preferences),
     ("PUT", r"^/api/farmers/preferences$", farmers.update_preferences),
     ("GET", r"^/api/farmers/activity$", farmers.activity_log),
+    # ---------------- DRONE ----------------
+    ("GET",  r"^/api/drone/missions$", drone.list_missions),
+    ("POST", r"^/api/drone/missions$", drone.create_mission),
     # ---------------- FARMS ----------------
     ("GET", r"^/api/farms$", farms.list_farms),
     ("POST", r"^/api/farms$", farms.create_farm),
