@@ -1,4 +1,4 @@
-﻿"""
+"""
 Marcbantu Africa â€” Main API Router.
 Entry point for Cloudflare Workers (Python).
 """
@@ -38,6 +38,7 @@ from routes import (
     coin,
     calls,
     bantutube,
+    drone,
 )
 
 
