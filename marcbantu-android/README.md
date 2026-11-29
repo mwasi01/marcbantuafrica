@@ -25,6 +25,7 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 | BantuTube | Video catalogue with categories, native HLS player (ExoPlayer), like, save, comment, share |
 | Decision tools | Gross margin, break-even and loan affordability calculators (fully offline) |
 | Settings | Light / dark / system theme, sync status, clear cache |
+| Marcbantu Coin | MBC wallet, provider-backed IntaSend/Paystack top-up and supported-market cash-out |
 
 ### What it adds over the web version
 - **Offline-first**: every screen you have opened is saved on the phone and shown when you lose signal.
@@ -34,6 +35,7 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 - Drone photo analysis is a coarse RGB VARI greenness proxy only. It is not NDVI, calibrated multispectral processing, or an agronomic diagnosis; plot overlays show plot-wide averages, not spatial crop maps.
 - DJI/MAVLink planning briefs are provider-labelled JSON planning documents, not executable flight plans. Initial MSDK targets are Matrice 30T + RC Plus and Matrice 350 RTK + RC Plus, which are listed as supported by the checked-in V5.20.1 SDK reference. Aircraft/controller connection, GPS, battery, flight mode, waypoint mission state, altitude, heading, and camera recording status are read-only and require the DJI SDK App Key plus supported connected hardware; imported telemetry and simulation remain separate.
 - The internal drone and tractor state simulators, imported telemetry/audits, and ISOBUS monitor require Pro or Business. Simulator actions require confirmation and are audited; the API enforces the tier and rejects live mode. Drone logs can be imported as JSON arrays or `{ "samples": [...] }` (up to 30 samples per file). Imported telemetry is recorded flight data, not a live feed. DJI MSDK provides read-only aircraft status when a valid App Key and supported aircraft are configured. The ISOBUS monitor currently exposes a receive-only adapter interface and counts only PGN identifiers confirmed in the checked-in AgIsoStack++ reference; it does not decode signal values or connect to a CAN device. No tractor CAN transport, actuator control, or command transmission is enabled.
+- MBC top-ups and cash-outs are initiated through the authenticated backend; provider secrets are never included in the APK. MBC is priced at 1 TND and converted using the backend’s configured TND FX source. Payment completion is confirmed server-side before wallet credit, and cash-outs use provider-supported markets only. See `docs/COIN_PAYMENTS.md` in the repository.
 - Tractor plans are saved as tasks and can be exported for operator review; they are not machine control files.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 

@@ -27,6 +27,13 @@ database_id = "c5cac3d9-95d2-4d6a-a33a-26d411a9c403"
 binding = "FILES"
 bucket_name = "marcbantu-files"
 
+# Public APK files are served directly by the bucket's public custom domain;
+# the Worker publishes only its configured download URL in /api/app/downloads.
+# Create this bucket and configure its custom domain before uploading/releasing.
+[[r2_buckets]]
+binding = "ANDROID_APK_RELEASES"
+bucket_name = "marcbantu-android-releases"
+
 # ============================================================
 # KV NAMESPACES — Cache & sessions
 # ============================================================
@@ -86,6 +93,11 @@ OPEN_METEO_URL = "https://api.open-meteo.com/v1"
 AMIS_API_URL = "https://amis.co.ke/api"
 EMAIL_FROM = "noreply@marcbantuafrica.com"
 SUPPORT_EMAIL = "support@marcbantuafrica.com"
+MBC_TND_FX_URL = "https://open.er-api.com/v6/latest/TND"
+# Set to the public custom-domain URL after uploading the signed APK to R2.
+ANDROID_APK_PUBLIC_URL = ""
+ANDROID_APK_VERSION = ""
+ANDROID_APK_R2_BUCKET = "marcbantu-android-releases"
 
 # ============================================================
 # SECRETS — Set via `wrangler secret put <NAME>`
@@ -107,6 +119,11 @@ SUPPORT_EMAIL = "support@marcbantuafrica.com"
 #   MPESA_PASSKEY             — Lipa na M-Pesa passkey
 #   MPESA_CALLBACK_URL        — https://api.marcbantuafrica.com/api/webhooks/mpesa
 #   MPESA_ENVIRONMENT         — "production" or "sandbox"
+#   INTASEND_PUBLISHABLE_KEY  — IntaSend checkout key
+#   INTASEND_SECRET_KEY       — IntaSend API secret (also verifies collection/payout status)
+#   INTASEND_WEBHOOK_CHALLENGE — challenge configured on both IntaSend webhook endpoints
+#   PAYSTACK_SECRET_KEY       — Paystack API secret
+#   INTASEND_PAYOUT_AUTO_APPROVE — optional "true" only when payout auto-approval is authorized
 #   AMIS_API_KEY              — AMIS Kenya market data key
 #   KAMIS_API_KEY             — KAMIS market data key
 #   RESEND_API_KEY            — Resend transactional email

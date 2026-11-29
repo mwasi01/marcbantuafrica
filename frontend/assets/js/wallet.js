@@ -1,7 +1,7 @@
 /**
  * Marcbantu Africa — Marcbantu Coin wallet (web).
  *
- * Internal credits: send, earn, top-up (mock rail), ledger and leaderboard.
+ * Internal credits: send, earn, provider checkout/cash-out, ledger and leaderboard.
  * All amounts are whole coins — the API rejects fractional values.
  */
 (function () {
@@ -19,6 +19,9 @@
         recipient: null,
         searchTimer: null,
         sending: false,
+        paymentOptions: null,
+        pendingOrderId: null,
+        paymentBusy: false,
     };
 
     const MBC = 'MBC';
@@ -46,6 +49,10 @@
             return;
         }
         state.wallet = r.data;
+        const topupPanel = $('#coin-topup-panel');
+        const cashoutPanel = $('#coin-cashout-panel');
+        if (topupPanel) topupPanel.style.display = '';
+        if (cashoutPanel) cashoutPanel.style.display = '';
         renderWallet();
     }
 
@@ -73,11 +80,6 @@
         set('#coin-earned', `${num(w.lifetime_earned)} ${MBC}`);
         set('#coin-spent', `${num(w.lifetime_spent)} ${MBC}`);
         set('#coin-status', (w.status || 'active').toUpperCase());
-
-        // Coins become withdrawable, so a mock top-up would mint real value.
-        // The server decides whether any rail is enabled; hide the control.
-        const panel = $('#coin-topup-panel');
-        if (panel) panel.style.display = w.topup_enabled === true ? '' : 'none';
 
         const tbody = $('#coin-activity-body');
         if (tbody) {
@@ -192,11 +194,174 @@
         const el = $('#coin-topup-amount');
         const amount = parseInt((el?.value || '').replace(/[^0-9]/g, ''), 10);
         if (!amount || amount < 1) return notify('Enter a whole number of coins', 'error');
-        const r = await Api.coinTopup({ amount, provider: 'mock', reference: idempotencyKey() });
-        if (!r.ok) return notify(r.error || 'Top-up failed', 'error');
-        notify(`Topped up ${num(amount)} ${MBC}`);
-        if (el) el.value = '';
-        await loadWallet();
+        const choice = $('#coin-topup-provider')?.value || '';
+        const [provider, currency] = choice.split('|');
+        if (!provider || !currency) return notify('No payment provider is currently configured', 'error');
+        if (state.paymentBusy) return;
+        state.paymentBusy = true;
+        const button = $('#coin-topup');
+        if (button) { button.disabled = true; button.textContent = 'Creating secure checkout…'; }
+        const checkoutWindow = window.open('about:blank', '_blank');
+        let checkoutStarted = false;
+        try {
+            const r = await Api.coinTopup({ amount, provider, currency, idempotency_key: idempotencyKey() });
+            if (!r.ok) return notify(r.error || 'Top-up checkout failed', 'error');
+            const order = r.data || {};
+            const checkout = String(order.checkout_url || '');
+            let parsed;
+            try { parsed = new URL(checkout); } catch { }
+            const trusted = parsed && parsed.protocol === 'https:' && (
+                (provider === 'intasend' && ['intasend.com', 'sandbox.intasend.com'].includes(parsed.hostname)) ||
+                (provider === 'paystack' && parsed.hostname === 'checkout.paystack.com')
+            );
+            if (!trusted) return notify('Provider did not return a trusted checkout URL', 'error');
+            if (checkoutWindow) checkoutWindow.location.replace(checkout);
+            else window.location.assign(checkout);
+            checkoutStarted = true;
+            state.pendingOrderId = order.id;
+            const pending = $('#coin-pending-payment');
+            if (pending) pending.style.display = '';
+            const message = $('#coin-payment-message');
+            if (message) message.textContent = `Checkout opened for ${num(amount)} MBC. Balance is credited after provider confirmation.`;
+            if (el) el.value = '';
+        } finally {
+            if (!checkoutStarted && checkoutWindow) checkoutWindow.close();
+            state.paymentBusy = false;
+            if (button) { button.disabled = false; button.innerHTML = '<i class="fas fa-wallet"></i> Continue to secure checkout'; }
+        }
+    }
+
+    async function checkPayment() {
+        if (!state.pendingOrderId) return;
+        const r = await Api.coinPaymentOrder(state.pendingOrderId);
+        if (!r.ok) return notify(r.error || 'Could not check payment status', 'error');
+        const status = String(r.data?.status || 'pending');
+        const message = $('#coin-payment-message');
+        if (message) message.textContent = `Payment status: ${status}.`;
+        if (status === 'completed') {
+            state.pendingOrderId = null;
+            const pending = $('#coin-pending-payment');
+            if (pending) pending.style.display = 'none';
+            notify('Payment confirmed. MBC added to your wallet.');
+            await loadWallet();
+        } else if (status === 'failed') {
+            state.pendingOrderId = null;
+            const pending = $('#coin-pending-payment');
+            if (pending) pending.style.display = 'none';
+            notify('Payment was not completed.', 'error');
+            await loadWallet();
+        } else {
+            notify(`Payment is ${status}; check again shortly.`);
+        }
+    }
+
+    async function cashout() {
+        const amount = parseInt($('#coin-cashout-amount')?.value || '', 10);
+        const account = String($('#coin-cashout-account')?.value || '').replace(/\D/g, '');
+        const choice = $('#coin-cashout-market')?.value || '';
+        const market = state.paymentOptions?.cashouts?.find((item) =>
+            `${item.provider}|${item.country}|${item.currency}|${item.method}` === choice
+        );
+        if (!market) return notify('Choose an enabled payout market', 'error');
+        if (!amount || amount < 1) return notify('Enter a whole number of MBC', 'error');
+        if (account.length < 9 || account.length > 24) return notify('Enter a valid payout account', 'error');
+        const operatorCode = $('#coin-cashout-operator')?.value || '';
+        if ((market.operators || []).length && !operatorCode) return notify('Choose a payout operator', 'error');
+        if (!window.confirm(`Request a ${amount} MBC cash-out to the account ending ${account.slice(-4)}?`)) return;
+        if (state.paymentBusy) return;
+        state.paymentBusy = true;
+        const button = $('#coin-cashout');
+        if (button) { button.disabled = true; button.textContent = 'Submitting payout…'; }
+        try {
+            const r = await Api.coinCashout({
+                amount,
+                provider: market.provider,
+                country: market.country,
+                currency: market.currency,
+                method: market.method,
+                account,
+                bank_code: market.provider === 'paystack' ? operatorCode : undefined,
+                operator_code: market.provider === 'intasend' ? operatorCode : undefined,
+                idempotency_key: idempotencyKey(),
+            });
+            if (!r.ok) return notify(r.error || 'Cash-out request failed', 'error');
+            const status = r.data?.status || 'pending';
+            const message = $('#coin-cashout-message');
+            if (message) message.textContent = `Cash-out ${status}; ${num(amount)} MBC reserved. Destination ${r.data?.destination_mask || `ending ${account.slice(-4)}`}.`;
+            notify(`Cash-out ${status}.`);
+            $('#coin-cashout-amount').value = '';
+            $('#coin-cashout-account').value = '';
+            await loadWallet();
+        } finally {
+            state.paymentBusy = false;
+            if (button) { button.disabled = false; button.innerHTML = '<i class="fas fa-money-bill-transfer"></i> Request cash-out'; }
+        }
+    }
+
+    async function loadPaymentOptions() {
+        const r = await Api.coinPaymentOptions();
+        if (!r.ok) {
+            notify(r.error || 'Could not load payment options', 'error');
+            return;
+        }
+        state.paymentOptions = r.data || {};
+        const topups = (state.paymentOptions.topups || []).filter((item) => item.enabled === true);
+        const topupSelect = $('#coin-topup-provider');
+        if (topupSelect) {
+            topupSelect.replaceChildren();
+            topups.forEach((item) => {
+                const option = document.createElement('option');
+                option.value = `${item.provider}|${item.currency}`;
+                option.textContent = `${item.provider === 'intasend' ? 'IntaSend' : 'Paystack'} · ${item.currency}`;
+                topupSelect.append(option);
+            });
+            if (!topups.length) {
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'No provider configured';
+                topupSelect.append(option);
+                const message = $('#coin-payment-message');
+                if (message) message.textContent = 'Online payments are not enabled for this environment.';
+            }
+        }
+        const payouts = (state.paymentOptions.cashouts || []).filter((item) => item.enabled === true);
+        const marketSelect = $('#coin-cashout-market');
+        if (marketSelect) {
+            marketSelect.replaceChildren();
+            payouts.forEach((item) => {
+                const option = document.createElement('option');
+                option.value = `${item.provider}|${item.country}|${item.currency}|${item.method}`;
+                option.textContent = `${item.provider === 'intasend' ? 'IntaSend' : 'Paystack'} · ${item.country} · ${item.currency}`;
+                marketSelect.append(option);
+            });
+            if (!payouts.length) {
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'No payout market configured';
+                marketSelect.append(option);
+            }
+        }
+        updateOperators();
+    }
+
+    function updateOperators() {
+        const selected = String($('#coin-cashout-market')?.value || '');
+        const market = state.paymentOptions?.cashouts?.find((item) =>
+            `${item.provider}|${item.country}|${item.currency}|${item.method}` === selected
+        );
+        const wrap = $('#coin-cashout-operator-wrap');
+        const select = $('#coin-cashout-operator');
+        const operators = market?.operators || [];
+        if (wrap) wrap.style.display = operators.length ? '' : 'none';
+        if (select) {
+            select.replaceChildren();
+            operators.forEach((item) => {
+                const option = document.createElement('option');
+                option.value = item.code;
+                option.textContent = item.name;
+                select.append(option);
+            });
+        }
     }
 
     async function claimWelcome() {
@@ -231,9 +396,20 @@
         bindRecipientSearch();
         $('#coin-send')?.addEventListener('click', send);
         $('#coin-topup')?.addEventListener('click', topup);
+        $('#coin-check-payment')?.addEventListener('click', checkPayment);
+        $('#coin-cashout')?.addEventListener('click', cashout);
+        $('#coin-cashout-market')?.addEventListener('change', updateOperators);
         $('#coin-claim-welcome')?.addEventListener('click', claimWelcome);
         loadWallet();
+        loadPaymentOptions();
         loadLeaderboard();
+        const returnedOrder = new URLSearchParams(window.location.search).get('payment');
+        if (returnedOrder && /^[A-Za-z0-9_-]{1,80}$/.test(returnedOrder)) {
+            state.pendingOrderId = returnedOrder;
+            const pending = $('#coin-pending-payment');
+            if (pending) pending.style.display = '';
+            checkPayment();
+        }
         setInterval(loadWallet, 30000);
     });
 })();

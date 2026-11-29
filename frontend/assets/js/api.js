@@ -477,8 +477,12 @@ const Api = {
     coinEarn: (data) => api.post('/api/coin/earn', data),
     coinRedeem: (data) => api.post('/api/coin/redeem', data),
     coinTopup: (data) => api.post('/api/coin/topup', data),
+    coinPaymentOptions: () => api.get('/api/coin/payment-options'),
+    coinCashout: (data) => api.post('/api/coin/cashout', data),
+    coinPaymentOrder: (id) => api.get(`/api/coin/payments/${encodeURIComponent(id)}`),
     coinLeaderboard: (params) => api.get('/api/coin/leaderboard', params),
     coinStats: () => api.get('/api/coin/stats'),
+    appDownloads: () => api.get('/api/app/downloads'),
 
     // Farmer Feed (social layer)
     feedList: (params) => api.get('/api/feed', params),

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1a3c2e">
+    <title>Download the Android app | Marcbantu Africa</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/assets/css/main.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
+    <style>
+        .download-wrap { max-width: 760px; margin: 4rem auto; padding: 0 1rem; }
+        .download-card { background: #fff; border-radius: 18px; padding: clamp(1.5rem, 5vw, 3rem); box-shadow: 0 12px 40px rgba(26,60,46,.12); }
+        .download-card h1 { color: #1a3c2e; }
+        .download-action { display: inline-flex; gap: .6rem; align-items: center; margin: 1rem 0; padding: .8rem 1.2rem; border-radius: 30px; background: #e6b422; color: #1a3c2e; text-decoration: none; font-weight: 800; }
+        .download-action[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <header style="background:#1a3c2e;padding:1rem 0">
+        <div class="container" style="display:flex;justify-content:space-between;align-items:center;gap:1rem">
+            <a href="/" style="color:#fff;text-decoration:none;font-weight:800">Marcbantu Africa</a>
+            <a href="/" style="color:#fff">Home</a>
+        </div>
+    </header>
+    <main class="download-wrap">
+        <section class="download-card">
+            <p style="color:#55715f;font-weight:700">MARCBANTU AFRICA FOR ANDROID</p>
+            <h1>Farm management in your pocket.</h1>
+            <p>Use your Android phone for farm records, planning, market information and the tools you use in the field. The app supports offline-first records; connected features need internet access.</p>
+            <a id="android-apk-download" class="download-action" href="#" aria-disabled="true">
+                <i class="fas fa-download" aria-hidden="true"></i> <span>Checking app availability…</span>
+            </a>
+            <p id="android-apk-status" role="status" aria-live="polite">Checking the current Android release.</p>
+            <p id="android-apk-version" style="color:#718275"></p>
+            <p style="font-size:.9rem;color:#718275">Android may ask you to allow installation from your browser. Only install APKs downloaded from Marcbantu Africa’s official site. If the download isn’t available yet, please check back later.</p>
+        </section>
+    </main>
+    <script src="/assets/js/api.js"></script>
+    <script src="/assets/js/download.js"></script>
+</body>
+</html>
