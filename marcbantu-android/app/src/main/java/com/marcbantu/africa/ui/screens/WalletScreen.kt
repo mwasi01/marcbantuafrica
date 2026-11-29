@@ -1,5 +1,7 @@
 package com.marcbantu.africa.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,14 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,13 +81,15 @@ fun WalletScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var showSend by remember { mutableStateOf(false) }
     var showTopup by remember { mutableStateOf(false) }
-    var topupEnabled by remember { mutableStateOf(false) }
+    var showCashout by remember { mutableStateOf(false) }
+    var paymentOptions by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingPaymentId by remember { mutableStateOf<String?>(null) }
+    var paymentStatus by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         val r = Api.get("/api/coin/wallet", cache = false)
         if (r.ok) {
             wallet = r.obj
-            topupEnabled = r.obj?.optBoolean("topup_enabled") == true
             error = null
             ActivityLog.d("coin", "wallet balance=${r.obj?.i("balance")} earned=${r.obj?.i("lifetime_earned")}")
         } else {
@@ -96,7 +99,11 @@ fun WalletScreen() {
         loading = false
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) {
+        load()
+        val options = Api.get("/api/coin/payment-options", cache = false)
+        if (options.ok) paymentOptions = options.obj
+    }
 
     AppScaffold(
         "Marcbantu Coin",
@@ -118,9 +125,44 @@ fun WalletScreen() {
                     HeroCard(w)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         PrimaryButton("Send coins", Modifier.weight(1f), onClick = { showSend = true })
-                        if (topupEnabled) {
-                            Box(Modifier.weight(1f)) {
-                                PrimaryButton("Add coins", Modifier.fillMaxWidth(), onClick = { showTopup = true })
+                        PrimaryButton("Add coins", Modifier.weight(1f), onClick = { showTopup = true })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showCashout = true }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Paid, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Cash out")
+                        }
+                    }
+                    pendingPaymentId?.let { orderId ->
+                        AppCard(padding = 12.dp) {
+                            Column {
+                                Text(paymentStatus ?: "Payment pending", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Order $orderId",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        val status = Api.get("/api/coin/payments/$orderId", cache = false)
+                                        val order = status.obj
+                                        if (status.ok && order != null) {
+                                            val value = order.s("status")
+                                            paymentStatus = "Payment $value"
+                                            if (value == "completed") {
+                                                toast(ctx, "MBC top-up received")
+                                                pendingPaymentId = null
+                                                load()
+                                            } else if (value == "failed") {
+                                                pendingPaymentId = null
+                                                toast(ctx, "Payment was not completed")
+                                            }
+                                        } else {
+                                            toast(ctx, status.error ?: "Could not check payment")
+                                        }
+                                    }
+                                }) { Text("Check payment") }
                             }
                         }
                     }
@@ -201,8 +243,22 @@ fun WalletScreen() {
     }
     if (showTopup) {
         TopupSheet(
+            options = paymentOptions?.arr("topups").orEmpty(),
             onDismiss = { showTopup = false },
+            onCreated = { order ->
+                pendingPaymentId = order.s("id")
+                paymentStatus = "Payment ${order.s("status", default = "pending")}"
+                scope.launch { load() }
+            },
+            onError = { msg -> toast(ctx, msg) },
+        )
+    }
+    if (showCashout) {
+        CashoutSheet(
+            options = paymentOptions?.arr("cashouts").orEmpty(),
+            onDismiss = { showCashout = false },
             onDone = { msg -> toast(ctx, msg); scope.launch { load() } },
+            onError = { msg -> toast(ctx, msg) },
         )
     }
 }
@@ -330,32 +386,174 @@ private fun SendSheet(onDismiss: () -> Unit, onSent: (String) -> Unit) {
 }
 
 @Composable
-private fun TopupSheet(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun TopupSheet(
+    options: List<JSONObject>,
+    onDismiss: () -> Unit,
+    onCreated: (JSONObject) -> Unit,
+    onError: (String) -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var amount by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val available = options.filter { it.optBoolean("enabled") }
+    var selected by remember(available) { mutableStateOf(available.firstOrNull()) }
 
-    FormSheet("Add coins (mock rail)", onDismiss) {
+    FormSheet("Add Marcbantu Coins", onDismiss) {
         Text(
-            "No payment provider is connected yet, so this credits coins immediately and charges nothing. " +
-                "When M-Pesa or an aggregator is wired in, the same ledger applies and the payment receipt " +
-                "prevents double-crediting.",
+            "1 MBC is priced at 1.00 TND. The server converts the amount using its current TND FX quote. " +
+                "Coins are credited only after the provider confirms payment.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Field(amount, { amount = it.filter { ch -> ch.isDigit() } }, "Amount", keyboard = KeyboardType.Number)
-        PrimaryButton("Add coins", loading = busy, enabled = (amount.toIntOrNull() ?: 0) > 0) {
+        if (available.isEmpty()) {
+            Text(
+                "Online checkout is not configured yet. Contact support to enable IntaSend or Paystack.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        available.forEach { option ->
+            OutlinedButton(
+                onClick = { selected = option },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "${option.s("provider").replaceFirstChar { it.uppercase() }} · ${option.s("currency")}" +
+                        if (selected == option) " ✓" else "",
+                )
+            }
+        }
+        Field(amount, { amount = it.filter { ch -> ch.isDigit() } }, "Amount (whole MBC)", keyboard = KeyboardType.Number)
+        PrimaryButton(
+            "Continue to payment",
+            loading = busy,
+            enabled = selected != null && (amount.toIntOrNull() ?: 0) > 0,
+        ) {
             val value = amount.toIntOrNull() ?: 0
+            val option = selected ?: return@PrimaryButton
+            val orderKey = UUID.randomUUID().toString()
             scope.launch {
                 busy = true
                 val r = Api.post(
                     "/api/coin/topup",
-                    jsonOf("amount" to value, "provider" to "mock",
-                        "reference" to "android-${UUID.randomUUID()}"),
+                    jsonOf(
+                        "amount" to value,
+                        "provider" to option.s("provider"),
+                        "currency" to option.s("currency"),
+                        "idempotency_key" to orderKey,
+                    ),
                 )
                 busy = false
-                if (r.ok) { onDismiss(); onDone("Added $value MBC") } else toast(ctx, r.error ?: "Top-up failed")
+                val order = r.obj
+                val checkout = order?.s("checkout_url").orEmpty()
+                val trustedHost = when (option.s("provider")) {
+                    "intasend" -> Uri.parse(checkout).host in setOf("intasend.com", "sandbox.intasend.com")
+                    "paystack" -> Uri.parse(checkout).host == "checkout.paystack.com"
+                    else -> false
+                }
+                if (r.ok && order != null && checkout.startsWith("https://") && trustedHost) {
+                    onDismiss()
+                    onCreated(order)
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout))) }
+                        .onFailure { onError("Could not open the payment page: ${it.message}") }
+                } else {
+                    onError(if (!r.ok) r.error ?: "Top-up checkout failed" else "Provider returned an unsafe checkout URL")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashoutSheet(
+    options: List<JSONObject>,
+    onDismiss: () -> Unit,
+    onDone: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var selected by remember(options) { mutableStateOf(options.firstOrNull { it.optBoolean("enabled") }) }
+    var amount by remember { mutableStateOf("") }
+    var account by remember { mutableStateOf("") }
+    var operator by remember(selected) { mutableStateOf(selected?.arr("operators")?.firstOrNull()) }
+    var busy by remember { mutableStateOf(false) }
+    val available = options.filter { it.optBoolean("enabled") }
+
+    FormSheet("Cash out MBC", onDismiss) {
+        Text(
+            "1 MBC is priced at 1.00 TND and converted using the server’s current TND FX quote. " +
+                "Your MBC is reserved while the provider processes the payout.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (available.isEmpty()) {
+            Text(
+                "No supported payout market is configured for this account yet.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        available.forEach { option ->
+            OutlinedButton(
+                onClick = { selected = option },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "${option.s("provider").replaceFirstChar { it.uppercase() }} · " +
+                        "${option.s("country")} · ${option.s("currency")}" +
+                        if (selected == option) " ✓" else "",
+                )
+            }
+        }
+        selected?.let { market ->
+            val operators = market.arr("operators")
+            operators.forEach { item ->
+                OutlinedButton(
+                    onClick = { operator = item },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("${item.s("name")}${if (operator == item) " ✓" else ""}")
+                }
+            }
+            Field(
+                account,
+                { account = it.filter(Char::isDigit).take(24) },
+                if (market.s("type") == "phone") "Mobile money number" else "Payout account",
+                keyboard = KeyboardType.Phone,
+                placeholder = "Digits only",
+            )
+        }
+        Field(amount, { amount = it.filter(Char::isDigit) }, "Amount (whole MBC)", keyboard = KeyboardType.Number)
+        PrimaryButton(
+            "Request cash-out",
+            loading = busy,
+            enabled = selected != null && account.length >= 9 &&
+                (selected?.arr("operators").isNullOrEmpty() || operator != null) &&
+                (amount.toIntOrNull() ?: 0) > 0,
+        ) {
+            val market = selected ?: return@PrimaryButton
+            val requestKey = UUID.randomUUID().toString()
+            val body = jsonOf(
+                "amount" to amount.toIntOrNull(),
+                "provider" to market.s("provider"),
+                "country" to market.s("country"),
+                "currency" to market.s("currency"),
+                "method" to market.s("method"),
+                "account" to account,
+                "bank_code" to if (market.s("provider") == "paystack") operator?.s("code") else null,
+                "operator_code" to if (market.s("provider") == "intasend") operator?.s("code") else null,
+                "idempotency_key" to requestKey,
+            )
+            scope.launch {
+                busy = true
+                val result = Api.post("/api/coin/cashout", body)
+                busy = false
+                val order = result.obj
+                if (result.ok && order != null) {
+                    onDismiss()
+                    onDone("Cash-out ${order.s("status")}. ${order.s("coin_amount")} MBC reserved.")
+                } else {
+                    onError(result.error ?: "Cash-out request failed")
+                }
             }
         }
     }

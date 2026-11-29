@@ -279,6 +279,8 @@ class MockStatement:
         where_col, where_val = self._parse_simple_where()
         if where_col:
             rows = [r for r in rows if str(r.get(where_col)) == str(where_val)]
+        if "COUNT(*) AS TOTAL" in self.sql.upper():
+            return [{"total": len(rows)}]
         return rows
 
     def _do_insert(self, table):

@@ -22,11 +22,13 @@ It talks to the same backend as the web app (`https://api.marcbantuafrica.com`).
 | BantuTube | Video catalogue with categories, native HLS player (ExoPlayer), like, save, comment, share |
 | Decision tools | Gross margin, break-even and loan affordability calculators (fully offline) |
 | Settings | Light / dark / system theme, sync status, clear cache |
+| Marcbantu Coin | MBC wallet, provider-backed IntaSend/Paystack top-up and supported-market cash-out |
 
 ### What it adds over the web version
 - **Offline-first**: every screen you have opened is saved on the phone and shown when you lose signal.
   New records, transactions, tasks, sales and scouting reports made while offline are queued and synced automatically when the network returns.
 - Native GPS, camera, photo picker, share sheet and HLS video player.
+- MBC top-ups and cash-outs are initiated through the authenticated backend; provider secrets are never included in the APK. MBC is priced at 1 TND and converted using the backend’s configured TND FX source. Payment completion is confirmed server-side before wallet credit, and cash-outs use provider-supported markets only. See `docs/COIN_PAYMENTS.md` in the repository.
 - Pull-to-refresh everywhere, unread badges, dark mode.
 
 ## Build

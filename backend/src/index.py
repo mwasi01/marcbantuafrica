@@ -39,6 +39,7 @@ from routes import (
     calls,
     bantutube,
     drone,
+    app,
 )
 
 
@@ -47,6 +48,8 @@ from routes import (
 # ============================================================
 # Format: (METHOD, REGEX_PATTERN, HANDLER)
 ROUTES = [
+    # ---------------- PUBLIC APP DOWNLOADS ----------------
+    ("GET", r"^/api/app/downloads$", app.downloads),
     # ---------------- AUTH ----------------
     ("POST", r"^/api/auth/register$", auth.register),
     ("POST", r"^/api/auth/login$", auth.login),
@@ -243,7 +246,13 @@ ROUTES = [
     ("POST",   r"^/api/coin/transfer$",                             coin.post_transfer),
     ("POST",   r"^/api/coin/earn$",                                 coin.post_earn),
     ("POST",   r"^/api/coin/redeem$",                               coin.post_redeem),
+    ("GET",    r"^/api/coin/payment-options$",                      coin.get_payment_options),
     ("POST",   r"^/api/coin/topup$",                                coin.post_topup),
+    ("POST",   r"^/api/coin/cashout$",                              coin.post_cashout),
+    ("GET",    r"^/api/coin/payments/([A-Za-z0-9_-]+)$",            coin.get_payment_order),
+    ("POST",   r"^/api/coin/webhooks/paystack$",                    coin.paystack_webhook),
+    ("POST",   r"^/api/coin/webhooks/intasend$",                    coin.intasend_webhook),
+    ("POST",   r"^/api/coin/mock-topup$",                           coin.post_mock_topup),
     ("GET",    r"^/api/coin/leaderboard$",                          coin.leaderboard),
     ("GET",    r"^/api/coin/stats$",                                coin.stats),
     # ---------------- FARMER FEED ----------------

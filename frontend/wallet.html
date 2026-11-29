@@ -98,19 +98,51 @@
                         <h3><i class="fas fa-plus-circle"></i> Add coins</h3>
                     </div>
                     <p style="color:#8a9c8c;font-size:.9rem;margin:0 0 12px">
-                        Top-ups are simulated until a payment provider is connected. Nothing is charged.
+                        1 MBC is priced at 1.00 TND. The server converts the total using its selected TND FX feed,
+                        and coins arrive only after the provider confirms payment.
                     </p>
-                    <label class="field-label" for="coin-topup-amount">Amount</label>
+                    <label class="field-label" for="coin-topup-provider">Payment provider and currency</label>
+                    <select id="coin-topup-provider" style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:10px"></select>
+                    <label class="field-label" for="coin-topup-amount">Amount (whole MBC)</label>
                     <input id="coin-topup-amount" type="number" min="1" step="1" placeholder="e.g. 500"
                         style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:12px">
                     <button id="coin-topup" class="btn-outline" style="width:100%;margin-bottom:10px">
-                        <i class="fas fa-wallet"></i> Top up (mock)
+                        <i class="fas fa-wallet"></i> Continue to secure checkout
                     </button>
+                    <p id="coin-payment-message" role="status" style="color:#8a9c8c;font-size:.85rem"></p>
+                    <div id="coin-pending-payment" style="display:none;margin:10px 0">
+                        <button id="coin-check-payment" class="btn-outline" type="button" style="width:100%">Check payment status</button>
+                    </div>
                     <hr style="border:0;border-top:1px solid #eef2ea;margin:14px 0">
                     <h4 style="margin:0 0 8px">Earn your first coins</h4>
                     <button id="coin-claim-welcome" class="btn-outline" style="width:100%">
                         <i class="fas fa-gift"></i> Claim welcome bonus (+50)
                     </button>
+                </div>
+                <div class="panel" id="coin-cashout-panel">
+                    <div class="panel-head">
+                        <h3><i class="fas fa-money-bill-transfer"></i> Cash out</h3>
+                    </div>
+                    <p style="color:#8a9c8c;font-size:.9rem;margin:0 0 12px">
+                        Choose a supported provider market. MBC is converted using the server’s current TND FX quote.
+                        Your coins are reserved while a payout is processing.
+                    </p>
+                    <label class="field-label" for="coin-cashout-market">Payout market</label>
+                    <select id="coin-cashout-market" style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:10px"></select>
+                    <div id="coin-cashout-operator-wrap" style="display:none">
+                        <label class="field-label" for="coin-cashout-operator">Mobile-money operator</label>
+                        <select id="coin-cashout-operator" style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:10px"></select>
+                    </div>
+                    <label class="field-label" for="coin-cashout-account">Payout mobile number</label>
+                    <input id="coin-cashout-account" type="tel" inputmode="numeric" placeholder="Digits only"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:10px">
+                    <label class="field-label" for="coin-cashout-amount">Amount (whole MBC)</label>
+                    <input id="coin-cashout-amount" type="number" min="1" step="1" placeholder="e.g. 100"
+                        style="width:100%;padding:10px 12px;border-radius:8px;border:1.5px solid #e2e8dd;margin-bottom:12px">
+                    <button id="coin-cashout" class="btn-outline" type="button" style="width:100%">
+                        <i class="fas fa-money-bill-transfer"></i> Request cash-out
+                    </button>
+                    <p id="coin-cashout-message" role="status" style="color:#8a9c8c;font-size:.85rem"></p>
                 </div>
             </div>
 
