@@ -220,8 +220,8 @@ class TestWhatIf:
         assert status == 200
         data = body["data"]
         # New revenue = 180k, new costs = 120k, new profit = 60k
-        assert data["new_revenue"] == 180000.0
-        assert data["new_costs"] == 120000.0
+        assert data["simulated"]["revenue"] == 180000.0
+        assert data["simulated"]["costs"] == 120000.0
         assert data["simulated"]["profit"] == 60000.0
 
     @pytest.mark.asyncio
@@ -251,7 +251,7 @@ class TestRisk:
         assert data["total_score"] == 15
         assert data["average_score"] == 3.0
         assert data["level"] == "Moderate"
-        assert data["top_risk"] == "pest"
+        assert data["ranked_risks"][0]["risk"] == "pest"
         assert len(data["recommendations"]) <= 3
 
     @pytest.mark.asyncio
