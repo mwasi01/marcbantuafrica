@@ -214,7 +214,11 @@
                 }
             </style>
         `);
-        document.getElementById('reject-call')?.addEventListener('click', () => hangup('rejected'));
+        document.getElementById('reject-call')?.addEventListener('click', async () => {
+            const result = await Api.callReject(callData.id);
+            if (!result.ok) Toast.error(result.error || 'Could not decline the call');
+            cleanup();
+        });
         document.getElementById('accept-call')?.addEventListener('click', () => { __btRinger.stop(); answerIncoming(callData); });
     }
 
@@ -223,6 +227,9 @@
     // ============================================================
     function showActiveUI(other, connected) {
         const isVideo = call.type === 'video';
+        const peerConnected = connected ||
+            call.peer?.connectionState === 'connected' ||
+            ['connected', 'completed'].includes(call.peer?.iceConnectionState);
         const videoHTML = isVideo ? `
             <div id="video-container" style="display:block; margin-bottom:1rem; position:relative; width:100%; aspect-ratio:4/3; background:#000; border-radius:12px; overflow:hidden;">
                 <video id="remote-video" autoplay playsinline style="width:100%; height:100%; object-fit:cover;"></video>
@@ -236,7 +243,7 @@
             <div style="background:#fff;border-radius:20px;padding:2.5rem 2rem;max-width:400px;width:100%;text-align:center;">
                 ${videoHTML}
                 <h2 style="margin:0 0 .3rem;color:#1a3c2e;">${other.full_name}</h2>
-                <p id="call-status" style="margin:0 0 .5rem;color:#2e7d32;font-weight:600;">${connected ? 'Connected' : 'Connecting...'}</p>
+                <p id="call-status" style="margin:0 0 .5rem;color:#2e7d32;font-weight:600;">${peerConnected ? 'Connected' : 'Connecting...'}</p>
                 <p id="call-timer" style="margin:0;color:#4a5a4a;font-family:monospace;font-size:1.1rem;">00:00</p>
                 <div style="margin-top:2rem;display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;">
                     <button id="mute-btn" title="Mute mic" style="width:56px;height:56px;border-radius:50%;background:#e8f0e1;color:#1a3c2e;border:none;font-size:1.1rem;cursor:pointer;">
@@ -457,14 +464,16 @@
         }
     }
     async function startCall(otherUserId, otherName, type = 'voice') {
-        // Fetch fresh TURN credentials before anything else
-        await refreshIceServers();
-        call.type = type;
-
         if (call.isActive) {
             Toast.warning('Already in a call');
             return;
         }
+        call.isActive = true;
+        call.isCaller = true;
+        call.type = type;
+
+        // Fetch fresh TURN credentials before anything else
+        await refreshIceServers();
 
         try {
             await getUserMedia(type);
@@ -472,18 +481,18 @@
         } catch (e) {
             __btLog('caller: mic FAILED ' + (e.name || '') + ' ' + (e.message || ''));
             Toast.error('Microphone access denied');
+            cleanup();
             return;
         }
 
         const r = await Api.callInitiate({ callee_id: otherUserId, call_type: type });
         if (!r.ok) {
             Toast.error(r.error || 'Failed to call');
+            cleanup();
             return;
         }
 
         call.id = r.data.call_id;
-        call.isCaller = true;
-        call.isActive = true;
         call.otherUser = r.data.callee;
 
         showRingingUI(r.data.callee);
@@ -512,6 +521,9 @@
     // INCOMING CALL (answer flow)
     // ============================================================
     async function answerIncoming(callData) {
+        if (call.isActive) return;
+        call.isActive = true;
+
         // Fetch fresh TURN credentials for the callee side too
         await refreshIceServers();
         call.type = callData.call_type || 'voice';
@@ -523,20 +535,24 @@
             __btLog('callee: mic FAILED ' + (e.name || '') + ' ' + (e.message || ''));
             Toast.error('Microphone access denied');
             await Api.callReject(callData.id);
-            hideOverlay();
+            cleanup();
             return;
         }
 
         call.id = callData.id;
         call.isCaller = false;
-        call.isActive = true;
         call.otherUser = {
             id: callData.caller_id,
             full_name: callData.caller_name,
         };
 
         __btLog('callee: accepting call id=' + callData.id);
-        await Api.callAccept(callData.id);
+        const accepted = await Api.callAccept(callData.id);
+        if (!accepted.ok) {
+            Toast.error(accepted.error || 'Could not accept the call');
+            cleanup();
+            return;
+        }
 
         call.peer = createPeer();
         call.localStream.getTracks().forEach((t) => call.peer.addTrack(t, call.localStream));
@@ -567,9 +583,9 @@
         // Caller: check for answer
         if (call.isCaller && c.answer && c.status === 'accepted' && !call.answeredSdp) {
             call.answeredSdp = c.answer;
+            showActiveUI(call.otherUser, false);
             await call.peer.setRemoteDescription({ type: 'answer', sdp: c.answer });
             console.log('[call] answer received');
-            showActiveUI(call.otherUser, true);
         }
 
         // Caller: if rejected or missed, show UI and cleanup
@@ -587,7 +603,7 @@
             await call.peer.setLocalDescription(answer);
             await Api.callSetAnswer(call.id, { sdp: answer.sdp });
             __btLog('callee: sent answer (audio m-line=' + /m=audio/.test(answer.sdp) + ')');
-            showActiveUI(call.otherUser, true);
+            showActiveUI(call.otherUser, false);
         }
 
         // Both: check for ended/rejected from other side
@@ -680,7 +696,7 @@
             const r = await Api.callIncoming();
             if (!r.ok) return;
             const incoming = r.data?.call;
-            if (incoming) {
+            if (incoming && incoming.id !== call.id) {
                 // Fresh incoming call — show UI
                 call.id = incoming.id;
                 call.isCaller = false;
@@ -690,6 +706,8 @@
                     full_name: incoming.caller_name,
                 };
                 showIncomingUI(incoming);
+            } else if (!incoming && call.id && !call.isCaller && !call.isActive && !call.peer) {
+                cleanup();
             }
         }, 2000);
     }
