@@ -9,6 +9,13 @@
     const $ = (sel) => document.querySelector(sel);
     const $$ = (sel) => document.querySelectorAll(sel);
 
+    function defaultAuthenticatedPath() {
+        const host = window.location.hostname;
+        return host === 'bantutube.com' || host.endsWith('.bantutube.com')
+            ? '/bantutube'
+            : '/dashboard.html';
+    }
+
     // ============================================================
     // UI HELPERS
     // ============================================================
@@ -101,7 +108,7 @@
             // Determine redirect
             const redirect = new URLSearchParams(window.location.search).get('redirect');
             setTimeout(() => {
-                window.location.href = redirect || '/dashboard.html';
+                window.location.href = redirect || defaultAuthenticatedPath();
             }, 500);
         });
     }
@@ -148,10 +155,10 @@
             Auth.setToken(token);
             Auth.setUser(farmer);
 
-            showSuccess(form, 'Account created! Redirecting to dashboard...');
+            showSuccess(form, 'Account created! Opening your account...');
 
             setTimeout(() => {
-                window.location.href = '/dashboard.html';
+                window.location.href = defaultAuthenticatedPath();
             }, 800);
         });
     }
@@ -178,7 +185,7 @@
     function redirectIfLoggedIn() {
         const path = window.location.pathname;
         if ((path.includes('login') || path.includes('register')) && Auth.isLoggedIn() && !Auth.isExpired()) {
-            window.location.href = '/dashboard.html';
+            window.location.href = defaultAuthenticatedPath();
         }
     }
 

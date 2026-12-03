@@ -14,7 +14,12 @@ const API_BASE = (() => {
     }
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') return 'http://localhost:8787';
-    if (host.endsWith('marcbantuafrica.com')) return 'https://api.marcbantuafrica.com';
+    if (
+        host === 'marcbantuafrica.com' ||
+        host.endsWith('.marcbantuafrica.com') ||
+        host === 'bantutube.com' ||
+        host.endsWith('.bantutube.com')
+    ) return 'https://api.marcbantuafrica.com';
     return 'https://marcbantu-api.josuit-mwasi.workers.dev';
 })();
 
